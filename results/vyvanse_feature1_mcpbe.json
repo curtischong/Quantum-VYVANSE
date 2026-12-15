@@ -1,0 +1,434 @@
+{
+  "pw_bin": "/opt/qe-unified/bin/pw.x",
+  "cuda_unit_test": {
+    "max_grad_fd_err": 2.086e-09,
+    "max_ker_v_fd_err": 1.565e-09,
+    "max_ker_h_fd_err": 1.268e-11,
+    "hessian_sym_rel_err": 4.409e-15,
+    "so3_isotropy_err": 3.093e-09,
+    "gpu_vs_host_err": 4.441e-16,
+    "n_clamped": 0
+  },
+  "so3_invariance_nosoc": {
+    "E_0deg_Ry": -612.06789233,
+    "E_37deg_Ry": -612.06789233,
+    "abs_dE_uEv": 0.0,
+    "PASS": true
+  },
+  "hcp_co_12": {
+    "z": {
+      "converged": true,
+      "job_done": true,
+      "free_energy_Ry": -612.07253303,
+      "free_energy_eV": -8327.67105341979,
+      "minus_TS_Ry": -0.00030321,
+      "fermi_eV": 18.7518,
+      "scf_iters": 11,
+      "total_mag_muB": [
+        -0.0,
+        0.0,
+        3.35
+      ],
+      "abs_mag_muB": 3.71,
+      "est_dyn_ram": "343.02 MB",
+      "nk_ibz": 76,
+      "clocks": {
+        "init_run": {
+          "cpu_s": 0.58,
+          "wall_s": 0.63,
+          "calls": 1
+        },
+        "electrons": {
+          "cpu_s": 8.01,
+          "wall_s": 3.34,
+          "calls": 1
+        },
+        "wfcinit": {
+          "cpu_s": 0.37,
+          "wall_s": 0.39,
+          "calls": 1
+        },
+        "potinit": {
+          "cpu_s": 0.02,
+          "wall_s": 0.03,
+          "calls": 1
+        },
+        "hinit0": {
+          "cpu_s": 0.15,
+          "wall_s": 0.16,
+          "calls": 1
+        },
+        "c_bands": {
+          "cpu_s": 7.24,
+          "wall_s": 3.05,
+          "calls": 11
+        },
+        "sum_band": {
+          "cpu_s": 0.64,
+          "wall_s": 0.16,
+          "calls": 11
+        },
+        "v_of_rho": {
+          "cpu_s": 0.1,
+          "wall_s": 0.1,
+          "calls": 12
+        },
+        "mix_rho": {
+          "cpu_s": 0.02,
+          "wall_s": 0.01,
+          "calls": 11
+        },
+        "init_us_2": {
+          "cpu_s": 0.02,
+          "wall_s": 0.01,
+          "calls": 76
+        },
+        "cdiaghg": {
+          "cpu_s": 0.03,
+          "wall_s": 0.03,
+          "calls": 76
+        },
+        "h_psi": {
+          "cpu_s": 0.26,
+          "wall_s": 0.29,
+          "calls": 76
+        },
+        "fft": {
+          "cpu_s": 0.1,
+          "wall_s": 0.1,
+          "calls": 438
+        },
+        "ffts": {
+          "cpu_s": 0.01,
+          "wall_s": 0.0,
+          "calls": 44
+        }
+      },
+      "wall_s": 5.001,
+      "returncode": 0,
+      "vram": {
+        "peak_vram_MiB": 3353,
+        "baseline_vram_MiB": 263,
+        "delta_vram_MiB": 3090,
+        "n_samples": 59
+      }
+    },
+    "a90": {
+      "converged": true,
+      "job_done": true,
+      "free_energy_Ry": -612.07253383,
+      "free_energy_eV": -8327.671064304343,
+      "minus_TS_Ry": -0.00029823,
+      "fermi_eV": 18.7511,
+      "scf_iters": 12,
+      "total_mag_muB": [
+        3.35,
+        0.0,
+        0.0
+      ],
+      "abs_mag_muB": 3.71,
+      "est_dyn_ram": "697.96 MB",
+      "nk_ibz": 172,
+      "clocks": {
+        "init_run": {
+          "cpu_s": 0.74,
+          "wall_s": 0.81,
+          "calls": 1
+        },
+        "electrons": {
+          "cpu_s": 16.1,
+          "wall_s": 4.92,
+          "calls": 1
+        },
+        "wfcinit": {
+          "cpu_s": 0.5,
+          "wall_s": 0.55,
+          "calls": 1
+        },
+        "potinit": {
+          "cpu_s": 0.03,
+          "wall_s": 0.03,
+          "calls": 1
+        },
+        "hinit0": {
+          "cpu_s": 0.16,
+          "wall_s": 0.16,
+          "calls": 1
+        },
+        "c_bands": {
+          "cpu_s": 14.45,
+          "wall_s": 4.44,
+          "calls": 12
+        },
+        "sum_band": {
+          "cpu_s": 1.55,
+          "wall_s": 0.33,
+          "calls": 12
+        },
+        "v_of_rho": {
+          "cpu_s": 0.09,
+          "wall_s": 0.11,
+          "calls": 13
+        },
+        "mix_rho": {
+          "cpu_s": 0.0,
+          "wall_s": 0.01,
+          "calls": 12
+        },
+        "init_us_2": {
+          "cpu_s": 0.0,
+          "wall_s": 0.02,
+          "calls": 173
+        },
+        "cegterg": {
+          "cpu_s": 0.17,
+          "wall_s": 0.18,
+          "calls": 1
+        },
+        "cdiaghg": {
+          "cpu_s": 0.05,
+          "wall_s": 0.08,
+          "calls": 192
+        },
+        "h_psi": {
+          "cpu_s": 0.43,
+          "wall_s": 0.49,
+          "calls": 193
+        },
+        "g_psi": {
+          "cpu_s": 0.0,
+          "wall_s": 0.0,
+          "calls": 20
+        },
+        "fft": {
+          "cpu_s": 0.08,
+          "wall_s": 0.1,
+          "calls": 475
+        },
+        "ffts": {
+          "cpu_s": 0.0,
+          "wall_s": 0.0,
+          "calls": 48
+        }
+      },
+      "wall_s": 6.746,
+      "returncode": 0,
+      "vram": {
+        "peak_vram_MiB": 3841,
+        "baseline_vram_MiB": 263,
+        "delta_vram_MiB": 3578,
+        "n_samples": 79
+      }
+    },
+    "MAE_mc_pbe_meV": -0.01088455385219905,
+    "MAE_mc_pbe_uEv": -10.884553852199051
+  },
+  "yco5_6": {
+    "z": {
+      "converged": true,
+      "job_done": true,
+      "free_energy_Ry": -1611.82627371,
+      "free_energy_eV": -21930.013647677188,
+      "minus_TS_Ry": -0.00159257,
+      "fermi_eV": 16.0327,
+      "scf_iters": 18,
+      "total_mag_muB": [
+        -0.0,
+        -0.0,
+        7.4
+      ],
+      "abs_mag_muB": 9.01,
+      "est_dyn_ram": "1.13 GB",
+      "nk_ibz": 21,
+      "clocks": {
+        "init_run": {
+          "cpu_s": 0.83,
+          "wall_s": 0.93,
+          "calls": 1
+        },
+        "electrons": {
+          "cpu_s": 23.65,
+          "wall_s": 7.83,
+          "calls": 1
+        },
+        "wfcinit": {
+          "cpu_s": 0.48,
+          "wall_s": 0.54,
+          "calls": 1
+        },
+        "potinit": {
+          "cpu_s": 0.05,
+          "wall_s": 0.06,
+          "calls": 1
+        },
+        "hinit0": {
+          "cpu_s": 0.23,
+          "wall_s": 0.26,
+          "calls": 1
+        },
+        "c_bands": {
+          "cpu_s": 20.92,
+          "wall_s": 6.58,
+          "calls": 18
+        },
+        "sum_band": {
+          "cpu_s": 2.21,
+          "wall_s": 0.67,
+          "calls": 18
+        },
+        "v_of_rho": {
+          "cpu_s": 0.34,
+          "wall_s": 0.38,
+          "calls": 19
+        },
+        "mix_rho": {
+          "cpu_s": 0.04,
+          "wall_s": 0.04,
+          "calls": 18
+        },
+        "init_us_2": {
+          "cpu_s": 0.0,
+          "wall_s": 0.0,
+          "calls": 21
+        },
+        "cdiaghg": {
+          "cpu_s": 0.09,
+          "wall_s": 0.1,
+          "calls": 21
+        },
+        "h_psi": {
+          "cpu_s": 0.33,
+          "wall_s": 0.37,
+          "calls": 21
+        },
+        "fft": {
+          "cpu_s": 0.15,
+          "wall_s": 0.13,
+          "calls": 697
+        },
+        "ffts": {
+          "cpu_s": 0.0,
+          "wall_s": 0.0,
+          "calls": 72
+        }
+      },
+      "wall_s": 9.911,
+      "returncode": 0,
+      "vram": {
+        "peak_vram_MiB": 5417,
+        "baseline_vram_MiB": 263,
+        "delta_vram_MiB": 5154,
+        "n_samples": 115
+      }
+    },
+    "a90": {
+      "converged": true,
+      "job_done": true,
+      "free_energy_Ry": -1611.82617424,
+      "free_energy_eV": -21930.012294318894,
+      "minus_TS_Ry": -0.00156519,
+      "fermi_eV": 16.03,
+      "scf_iters": 18,
+      "total_mag_muB": [
+        7.4,
+        -0.0,
+        -0.0
+      ],
+      "abs_mag_muB": 9.01,
+      "est_dyn_ram": "1.79 GB",
+      "nk_ibz": 39,
+      "clocks": {
+        "init_run": {
+          "cpu_s": 1.06,
+          "wall_s": 1.16,
+          "calls": 1
+        },
+        "electrons": {
+          "cpu_s": 37.68,
+          "wall_s": 10.92,
+          "calls": 1
+        },
+        "wfcinit": {
+          "cpu_s": 0.7,
+          "wall_s": 0.75,
+          "calls": 1
+        },
+        "potinit": {
+          "cpu_s": 0.05,
+          "wall_s": 0.06,
+          "calls": 1
+        },
+        "hinit0": {
+          "cpu_s": 0.25,
+          "wall_s": 0.26,
+          "calls": 1
+        },
+        "c_bands": {
+          "cpu_s": 33.47,
+          "wall_s": 9.43,
+          "calls": 18
+        },
+        "sum_band": {
+          "cpu_s": 3.67,
+          "wall_s": 0.91,
+          "calls": 18
+        },
+        "v_of_rho": {
+          "cpu_s": 0.35,
+          "wall_s": 0.39,
+          "calls": 19
+        },
+        "mix_rho": {
+          "cpu_s": 0.02,
+          "wall_s": 0.04,
+          "calls": 18
+        },
+        "init_us_2": {
+          "cpu_s": 0.01,
+          "wall_s": 0.01,
+          "calls": 43
+        },
+        "cegterg": {
+          "cpu_s": 0.68,
+          "wall_s": 0.72,
+          "calls": 4
+        },
+        "cdiaghg": {
+          "cpu_s": 0.23,
+          "wall_s": 0.24,
+          "calls": 72
+        },
+        "h_psi": {
+          "cpu_s": 0.91,
+          "wall_s": 1.06,
+          "calls": 71
+        },
+        "g_psi": {
+          "cpu_s": 0.0,
+          "wall_s": 0.0,
+          "calls": 28
+        },
+        "fft": {
+          "cpu_s": 0.13,
+          "wall_s": 0.14,
+          "calls": 697
+        },
+        "ffts": {
+          "cpu_s": 0.0,
+          "wall_s": 0.0,
+          "calls": 72
+        }
+      },
+      "wall_s": 13.233,
+      "returncode": 0,
+      "vram": {
+        "peak_vram_MiB": 6435,
+        "baseline_vram_MiB": 263,
+        "delta_vram_MiB": 6172,
+        "n_samples": 157
+      }
+    },
+    "MAE_mc_pbe_meV": 1.3533582935226687,
+    "MAE_mc_pbe_uEv": 1353.3582935226686
+  }
+}

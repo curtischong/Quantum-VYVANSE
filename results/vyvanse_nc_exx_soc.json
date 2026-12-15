@@ -1,0 +1,392 @@
+{
+  "hardware": "NVIDIA H100 NVL (94 GiB), NVHPC 25.5 / CUDA 12.9, -np 1 --omp 1",
+  "comparison": "Quantum-VYVANSE vs pinned unmodified upstream Quantum ESPRESSO 7.6 GPU",
+  "cases": {
+    "si_hse_soc_4k": {
+      "upstream_qe76": {
+        "rc": 0,
+        "timed_out": false,
+        "wall_s": 51.174,
+        "qe_wall": "50.26s",
+        "exxinit_wall": "45.68s",
+        "vexx_wall": "1.85s",
+        "scf_iters": 18,
+        "energy_Ry": -16.66001881,
+        "tot_mag": null,
+        "abs_mag": null,
+        "converged": true,
+        "peak_vram_MiB": 2182,
+        "banners": []
+      },
+      "quantum_vyvanse_fp64": {
+        "rc": 0,
+        "timed_out": false,
+        "wall_s": 4.36,
+        "qe_wall": "3.42s",
+        "exxinit_wall": "0.15s",
+        "vexx_wall": "0.27s",
+        "scf_iters": 23,
+        "energy_Ry": -16.66001881,
+        "tot_mag": null,
+        "abs_mag": null,
+        "converged": true,
+        "peak_vram_MiB": 2854,
+        "banners": [
+          "EXX-GPU: exxinit fills the orbital buffer on the device (noncollinear+SOC)",
+          "EXX-GPU: vexx takes the batched fast path (noncollinear+SOC); QE_EXX_SP mode 0",
+          "EXX-GPU: Coulomb kernel built on the device, cached for all k (6 MB); pair block 24 of 64 pairs"
+        ]
+      },
+      "quantum_vyvanse_sp1": {
+        "rc": 0,
+        "timed_out": false,
+        "wall_s": 4.411,
+        "qe_wall": "3.47s",
+        "exxinit_wall": "0.15s",
+        "vexx_wall": "0.36s",
+        "scf_iters": 23,
+        "energy_Ry": -16.66001881,
+        "tot_mag": null,
+        "abs_mag": null,
+        "converged": true,
+        "peak_vram_MiB": 2854,
+        "banners": [
+          "EXX-GPU: exxinit fills the orbital buffer on the device (noncollinear+SOC)",
+          "EXX-GPU: vexx takes the batched fast path (noncollinear+SOC); QE_EXX_SP mode 1",
+          "EXX-GPU: Coulomb kernel built on the device, cached for all k (6 MB); pair block 24 of 64 pairs"
+        ]
+      }
+    },
+    "si_hse_soc_6k": {
+      "upstream_qe76": {
+        "rc": 0,
+        "timed_out": false,
+        "wall_s": 243.523,
+        "qe_wall": "4m 2.61s",
+        "exxinit_wall": "231.12s",
+        "vexx_wall": "6.53s",
+        "scf_iters": 18,
+        "energy_Ry": -16.67191887,
+        "tot_mag": null,
+        "abs_mag": null,
+        "converged": true,
+        "peak_vram_MiB": 2820,
+        "banners": []
+      },
+      "quantum_vyvanse_fp64": {
+        "rc": 0,
+        "timed_out": false,
+        "wall_s": 5.118,
+        "qe_wall": "4.16s",
+        "exxinit_wall": "0.18s",
+        "vexx_wall": "0.42s",
+        "scf_iters": 23,
+        "energy_Ry": -16.67191887,
+        "tot_mag": null,
+        "abs_mag": null,
+        "converged": true,
+        "peak_vram_MiB": 3506,
+        "banners": [
+          "EXX-GPU: exxinit fills the orbital buffer on the device (noncollinear+SOC)",
+          "EXX-GPU: vexx takes the batched fast path (noncollinear+SOC); QE_EXX_SP mode 0",
+          "EXX-GPU: Coulomb kernel built on the device, cached for all k (13 MB); pair block 24 of 64 pairs"
+        ]
+      },
+      "quantum_vyvanse_sp1": {
+        "rc": 0,
+        "timed_out": false,
+        "wall_s": 5.219,
+        "qe_wall": "4.27s",
+        "exxinit_wall": "0.18s",
+        "vexx_wall": "0.48s",
+        "scf_iters": 23,
+        "energy_Ry": -16.67191887,
+        "tot_mag": null,
+        "abs_mag": null,
+        "converged": true,
+        "peak_vram_MiB": 3516,
+        "banners": [
+          "EXX-GPU: exxinit fills the orbital buffer on the device (noncollinear+SOC)",
+          "EXX-GPU: vexx takes the batched fast path (noncollinear+SOC); QE_EXX_SP mode 1",
+          "EXX-GPU: Coulomb kernel built on the device, cached for all k (13 MB); pair block 24 of 64 pairs"
+        ]
+      }
+    },
+    "au_hse_soc_4k": {
+      "upstream_qe76": {
+        "rc": 0,
+        "timed_out": false,
+        "wall_s": 222.071,
+        "qe_wall": "3m41.16s",
+        "exxinit_wall": "210.12s",
+        "vexx_wall": "5.88s",
+        "scf_iters": 21,
+        "energy_Ry": -289.67130125,
+        "tot_mag": null,
+        "abs_mag": null,
+        "converged": true,
+        "peak_vram_MiB": 2398,
+        "banners": []
+      },
+      "quantum_vyvanse_fp64": {
+        "rc": 0,
+        "timed_out": false,
+        "wall_s": 7.093,
+        "qe_wall": "6.11s",
+        "exxinit_wall": "0.14s",
+        "vexx_wall": "0.77s",
+        "scf_iters": 23,
+        "energy_Ry": -289.67130125,
+        "tot_mag": null,
+        "abs_mag": null,
+        "converged": true,
+        "peak_vram_MiB": 3242,
+        "banners": [
+          "EXX-GPU: exxinit fills the orbital buffer on the device (noncollinear+SOC)",
+          "EXX-GPU: vexx takes the batched fast path (noncollinear+SOC); QE_EXX_SP mode 0",
+          "EXX-GPU: Coulomb kernel built on the device, cached for all k (3 MB); pair block 57 of 160 pairs"
+        ]
+      },
+      "quantum_vyvanse_sp1": {
+        "rc": 0,
+        "timed_out": false,
+        "wall_s": 7.038,
+        "qe_wall": "6.08s",
+        "exxinit_wall": "0.15s",
+        "vexx_wall": "0.81s",
+        "scf_iters": 23,
+        "energy_Ry": -289.67130125,
+        "tot_mag": null,
+        "abs_mag": null,
+        "converged": true,
+        "peak_vram_MiB": 3412,
+        "banners": [
+          "EXX-GPU: exxinit fills the orbital buffer on the device (noncollinear+SOC)",
+          "EXX-GPU: vexx takes the batched fast path (noncollinear+SOC); QE_EXX_SP mode 1",
+          "EXX-GPU: Coulomb kernel built on the device, cached for all k (3 MB); pair block 57 of 160 pairs"
+        ]
+      }
+    },
+    "mos2_1l_hse_soc": {
+      "upstream_qe76": {
+        "rc": -9,
+        "timed_out": true,
+        "wall_s": 360.02,
+        "qe_wall": null,
+        "exxinit_wall": null,
+        "vexx_wall": null,
+        "scf_iters": 51,
+        "energy_Ry": -182.96216947,
+        "tot_mag": null,
+        "abs_mag": null,
+        "converged": false,
+        "peak_vram_MiB": 3608,
+        "banners": []
+      },
+      "quantum_vyvanse_fp64": {
+        "rc": 0,
+        "timed_out": false,
+        "wall_s": 15.63,
+        "qe_wall": "14.66s",
+        "exxinit_wall": "0.36s",
+        "vexx_wall": "2.31s",
+        "scf_iters": 77,
+        "energy_Ry": -182.96217041,
+        "tot_mag": null,
+        "abs_mag": null,
+        "converged": true,
+        "peak_vram_MiB": 4690,
+        "banners": [
+          "EXX-GPU: exxinit fills the orbital buffer on the device (noncollinear+SOC)",
+          "EXX-GPU: vexx takes the batched fast path (noncollinear+SOC); QE_EXX_SP mode 0",
+          "EXX-GPU: Coulomb kernel built on the device, cached for all k (8 MB); pair block 13 of 104 pairs"
+        ]
+      },
+      "quantum_vyvanse_sp1": {
+        "rc": 0,
+        "timed_out": false,
+        "wall_s": 14.966,
+        "qe_wall": "14.02s",
+        "exxinit_wall": "0.38s",
+        "vexx_wall": "2.09s",
+        "scf_iters": 76,
+        "energy_Ry": -182.96217041,
+        "tot_mag": null,
+        "abs_mag": null,
+        "converged": true,
+        "peak_vram_MiB": 4768,
+        "banners": [
+          "EXX-GPU: exxinit fills the orbital buffer on the device (noncollinear+SOC)",
+          "EXX-GPU: vexx takes the batched fast path (noncollinear+SOC); QE_EXX_SP mode 1",
+          "EXX-GPU: Coulomb kernel built on the device, cached for all k (8 MB); pair block 13 of 104 pairs"
+        ]
+      }
+    },
+    "co_hse_soc_mag": {
+      "upstream_qe76": {
+        "rc": -9,
+        "timed_out": true,
+        "wall_s": 360.02,
+        "qe_wall": null,
+        "exxinit_wall": null,
+        "vexx_wall": null,
+        "scf_iters": 71,
+        "energy_Ry": -599.1156535,
+        "tot_mag": [
+          -0.0,
+          -0.0,
+          3.37
+        ],
+        "abs_mag": 4.09,
+        "converged": false,
+        "peak_vram_MiB": 2434,
+        "banners": []
+      },
+      "quantum_vyvanse_fp64": {
+        "rc": 0,
+        "timed_out": false,
+        "wall_s": 17.689,
+        "qe_wall": "16.76s",
+        "exxinit_wall": "0.86s",
+        "vexx_wall": "5.50s",
+        "scf_iters": 88,
+        "energy_Ry": -599.11568146,
+        "tot_mag": [
+          0.0,
+          0.0,
+          3.37
+        ],
+        "abs_mag": 4.08,
+        "converged": true,
+        "peak_vram_MiB": 3256,
+        "banners": [
+          "EXX-GPU: exxinit fills the orbital buffer on the device (noncollinear+SOC)",
+          "EXX-GPU: vexx takes the batched fast path (noncollinear+SOC); QE_EXX_SP mode 0",
+          "EXX-GPU: Coulomb kernel built on the device, cached for all k (2 MB); pair block 49 of 160 pairs"
+        ]
+      },
+      "quantum_vyvanse_sp1": {
+        "rc": 0,
+        "timed_out": false,
+        "wall_s": 17.445,
+        "qe_wall": "16.48s",
+        "exxinit_wall": "0.85s",
+        "vexx_wall": "5.06s",
+        "scf_iters": 88,
+        "energy_Ry": -599.11568146,
+        "tot_mag": [
+          0.0,
+          0.0,
+          3.37
+        ],
+        "abs_mag": 4.08,
+        "converged": true,
+        "peak_vram_MiB": 3268,
+        "banners": [
+          "EXX-GPU: exxinit fills the orbital buffer on the device (noncollinear+SOC)",
+          "EXX-GPU: vexx takes the batched fast path (noncollinear+SOC); QE_EXX_SP mode 1",
+          "EXX-GPU: Coulomb kernel built on the device, cached for all k (2 MB); pair block 49 of 160 pairs"
+        ]
+      }
+    },
+    "co_hse_soc_mag_2k": {
+      "upstream_qe76": {
+        "rc": -9,
+        "timed_out": true,
+        "wall_s": 300.017,
+        "qe_wall": null,
+        "exxinit_wall": null,
+        "vexx_wall": null,
+        "scf_iters": 224,
+        "energy_Ry": -598.98663547,
+        "tot_mag": [
+          0.0,
+          0.0,
+          3.0
+        ],
+        "abs_mag": 4.57,
+        "converged": false,
+        "peak_vram_MiB": 1984,
+        "banners": []
+      },
+      "quantum_vyvanse_fp64": {
+        "rc": 0,
+        "timed_out": false,
+        "wall_s": 18.048,
+        "qe_wall": "17.10s",
+        "exxinit_wall": "0.96s",
+        "vexx_wall": "5.57s",
+        "scf_iters": 192,
+        "energy_Ry": -598.9866535,
+        "tot_mag": [
+          0.0,
+          -0.0,
+          3.0
+        ],
+        "abs_mag": 4.57,
+        "converged": true,
+        "peak_vram_MiB": 2588,
+        "banners": [
+          "EXX-GPU: exxinit fills the orbital buffer on the device (noncollinear+SOC)",
+          "EXX-GPU: vexx takes the batched fast path (noncollinear+SOC); QE_EXX_SP mode 0",
+          "EXX-GPU: Coulomb kernel built on the device, cached for all k (1 MB); pair block 49 of 160 pairs"
+        ]
+      },
+      "quantum_vyvanse_sp1": {
+        "rc": 0,
+        "timed_out": false,
+        "wall_s": 16.831,
+        "qe_wall": "15.89s",
+        "exxinit_wall": "0.90s",
+        "vexx_wall": "4.29s",
+        "scf_iters": 191,
+        "energy_Ry": -598.98664858,
+        "tot_mag": [
+          0.0,
+          0.0,
+          3.0
+        ],
+        "abs_mag": 4.57,
+        "converged": true,
+        "peak_vram_MiB": 2600,
+        "banners": [
+          "EXX-GPU: exxinit fills the orbital buffer on the device (noncollinear+SOC)",
+          "EXX-GPU: vexx takes the batched fast path (noncollinear+SOC); QE_EXX_SP mode 1",
+          "EXX-GPU: Coulomb kernel built on the device, cached for all k (1 MB); pair block 49 of 160 pairs"
+        ]
+      }
+    },
+    "co_hse_soc_mag_exact_q1": {
+      "upstream_qe76": {
+        "rc": 0,
+        "wall_s": 14.406,
+        "qe_wall": "13.54s",
+        "exxinit_wall": "5.97s",
+        "vexx_wall": "1.16s",
+        "energy_Ry": -599.28506016,
+        "tot_mag": [
+          0.0,
+          0.0,
+          3.0
+        ],
+        "abs_mag": 3.81,
+        "converged": true
+      },
+      "quantum_vyvanse_fp64": {
+        "rc": 0,
+        "wall_s": 5.583,
+        "qe_wall": "4.68s",
+        "exxinit_wall": "0.14s",
+        "vexx_wall": "0.37s",
+        "energy_Ry": -599.28506016,
+        "tot_mag": [
+          0.0,
+          0.0,
+          3.0
+        ],
+        "abs_mag": 3.81,
+        "converged": true
+      }
+    }
+  }
+}

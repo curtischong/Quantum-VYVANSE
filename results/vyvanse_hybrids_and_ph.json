@@ -1,0 +1,225 @@
+{
+  "hardware": "NVIDIA H100 NVL (94 GiB), NVHPC 25.5 / CUDA 12.9, -np 1 --omp 1",
+  "comparison": "Quantum-VYVANSE vs pinned unmodified upstream Quantum ESPRESSO 7.6 GPU",
+  "cases": {
+    "si_pw": {
+      "upstream_qe76": {
+        "rc": 0,
+        "wall_s": 2.465,
+        "qe_wall": "1.57s",
+        "energy_Ry": -22.66315051,
+        "scf_iters": 11,
+        "peak_vram_MiB": 1712
+      },
+      "quantum_vyvanse": {
+        "rc": 0,
+        "wall_s": 2.392,
+        "peak_vram_MiB": 1840,
+        "energy_Ry": -22.66315051,
+        "qe_wall": "1.48s",
+        "vexx_wall": null,
+        "exxinit_wall": null,
+        "scf_iters": 12,
+        "converged": true,
+        "banners": []
+      }
+    },
+    "si_ph_gamma": {
+      "upstream_qe76": {
+        "rc": 0,
+        "wall_s": 11.003,
+        "qe_wall": "1.00s",
+        "eps_inf": 24.832660685,
+        "freqs_cm1": [
+          -20.172204,
+          -20.172204,
+          -20.172204,
+          519.29869,
+          519.29869,
+          519.29869
+        ],
+        "peak_vram_MiB": 1442
+      },
+      "quantum_vyvanse": {
+        "rc": 0,
+        "wall_s": 3.342,
+        "peak_vram_MiB": 1942,
+        "qe_wall": "2.41s",
+        "eps_inf": 24.832658948,
+        "freqs_cm1": [
+          -19.472786,
+          -19.472786,
+          -19.472786,
+          519.310602,
+          519.310602,
+          519.310602
+        ]
+      }
+    },
+    "si_ph_q": {
+      "upstream_qe76": {
+        "rc": 0,
+        "wall_s": 59.868,
+        "qe_wall": "3.67s",
+        "eps_inf": null,
+        "freqs_cm1": [
+          106.703289,
+          122.817271,
+          192.656825,
+          484.287438,
+          490.705263,
+          496.432307
+        ],
+        "peak_vram_MiB": 1738
+      },
+      "quantum_vyvanse": {
+        "rc": 0,
+        "wall_s": 4.905,
+        "peak_vram_MiB": 3434,
+        "qe_wall": "3.97s",
+        "eps_inf": null,
+        "freqs_cm1": [
+          106.700823,
+          122.813263,
+          192.630339,
+          484.28575,
+          490.708256,
+          496.428947
+        ]
+      }
+    },
+    "si_hse_us_col": {
+      "upstream_qe76": {
+        "rc": 0,
+        "wall_s": 85.288,
+        "qe_wall": "1m24.42s",
+        "vexx_wall": "79.93s",
+        "scf_iters": 20,
+        "energy_Ry": -21.23690794,
+        "converged": true,
+        "peak_vram_MiB": 1964,
+        "banners": [
+          "EXX: q-point mesh:     2    2    2",
+          "EXX: setup a grid of 96 q-points centered on each k-point",
+          "EXX: ACE will be initialized later",
+          "EXX: now go back to refine exchange calculation",
+          "EXX: now go back to refine exchange calculation"
+        ]
+      },
+      "quantum_vyvanse": {
+        "rc": 0,
+        "wall_s": 4.295,
+        "peak_vram_MiB": 7296,
+        "energy_Ry": -21.23690794,
+        "qe_wall": "3.37s",
+        "vexx_wall": "0.45s",
+        "exxinit_wall": "0.10s",
+        "scf_iters": 23,
+        "converged": true,
+        "banners": [
+          "EXX-GPU: exxinit fills the orbital buffer on the device",
+          "EXX-GPU: vexx takes the batched fast path (P4/P6); QE_EXX_SP mode 0",
+          "EXX-GPU: vexx adds the ultrasoft/PAW augmentation on the device (P18); single-precision pair FFTs are off for it",
+          "EXX-GPU: Coulomb kernel built on the device, cached for all k (7 MB); pair block 32 of 32 pairs"
+        ]
+      }
+    },
+    "si_hse_nc_10k": {
+      "upstream_qe76": {
+        "rc": 0,
+        "wall_s": 25.327,
+        "qe_wall": "24.42s",
+        "vexx_wall": "13.96s",
+        "exxinit_wall": "4.86s",
+        "scf_iters": 18,
+        "energy_Ry": -16.67335951,
+        "converged": true,
+        "peak_vram_MiB": 2594,
+        "banners": []
+      },
+      "quantum_vyvanse": {
+        "rc": 0,
+        "wall_s": 5.873,
+        "peak_vram_MiB": 2796,
+        "energy_Ry": -16.67332406,
+        "qe_wall": "4.99s",
+        "vexx_wall": "0.40s",
+        "exxinit_wall": "0.18s",
+        "scf_iters": 22,
+        "converged": true,
+        "banners": [
+          "EXX-GPU: exxinit fills the orbital buffer on the device",
+          "EXX-GPU: vexx takes the batched fast path (P4/P6); QE_EXX_SP mode 0",
+          "EXX-GPU: Coulomb kernel built on the device, cached for all k (50 MB); pair block 24 of 32 pairs"
+        ]
+      }
+    },
+    "mos2_1l_hse_col": {
+      "upstream_qe76": {
+        "rc": 0,
+        "wall_s": 15.234,
+        "qe_wall": "14.32s",
+        "exxinit_wall": "5.63s",
+        "vexx_wall": "2.97s",
+        "scf_iters": 53,
+        "energy_Ry": -182.96261361,
+        "converged": true,
+        "peak_vram_MiB": 2176
+      },
+      "quantum_vyvanse": {
+        "rc": 0,
+        "wall_s": 6.566,
+        "qe_wall": "5.67s",
+        "exxinit_wall": "0.17s",
+        "vexx_wall": "0.56s",
+        "scf_iters": 73,
+        "energy_Ry": -182.94859959,
+        "converged": true,
+        "peak_vram_MiB": 2350
+      }
+    },
+    "si8_hse_us_4k": {
+      "upstream_qe76": {
+        "rc": -9,
+        "wall_s": 600.0,
+        "note": "Timed out at 600s still in outer EXX iteration 1 on upstream QE 7.6 GPU"
+      },
+      "quantum_vyvanse": {
+        "rc": 0,
+        "wall_s": 20.995,
+        "qe_wall": "20.09s",
+        "exxinit_wall": "0.21s",
+        "vexx_wall": "14.22s",
+        "scf_iters": 32,
+        "energy_Ry": -85.02823879,
+        "converged": true,
+        "peak_vram_MiB": 8344
+      }
+    },
+    "fe16_col_pbe": {
+      "upstream_qe76": {
+        "rc": 0,
+        "wall_s": 39.405,
+        "qe_wall": "38.49s",
+        "vexx_wall": null,
+        "scf_iters": 27,
+        "energy_Ry": -4010.20121445,
+        "converged": true,
+        "peak_vram_MiB": 2204,
+        "banners": []
+      },
+      "quantum_vyvanse": {
+        "rc": 0,
+        "wall_s": 14.486,
+        "peak_vram_MiB": 3224,
+        "energy_Ry": -4010.26589797,
+        "qe_wall": "13.59s",
+        "vexx_wall": null,
+        "exxinit_wall": null,
+        "scf_iters": 15,
+        "converged": true,
+        "banners": []
+      }
+    }
+  }
+}

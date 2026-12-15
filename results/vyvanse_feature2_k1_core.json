@@ -1,0 +1,241 @@
+{
+  "pw_bin": "/opt/qe-unified/bin/pw.x",
+  "np": 1,
+  "omp": 1,
+  "env": {},
+  "hcp_co_12": {
+    "returncode": 0,
+    "wall_s": 30.148,
+    "k1_dfpt_wall_s": 21.0342,
+    "scf_wall_s": 9.1142,
+    "vram": {
+      "peak_vram_MiB": 5255,
+      "baseline_vram_MiB": 263,
+      "delta_vram_MiB": 4992,
+      "n_samples": 353
+    },
+    "k1": {
+      "K1_frz_meV": -0.0085383247,
+      "K1_HF_meV": -0.009566767,
+      "K1_Var_meV": -0.009566767,
+      "K1_Ward_meV": -0.0095674567,
+      "abs_HF_minus_Var_meV": 1.1966272441e-11,
+      "abs_HF_minus_Ward_meV": 6.8975180528e-07,
+      "M1_perp_muB": 1.6345602862e-18,
+      "site_sum_meV": -0.009566767,
+      "abs_site_sum_minus_HF_meV": 5.9005288168e-15,
+      "k1_wall_sec": 21.0342,
+      "fgmres_iters": 9,
+      "nks": 312,
+      "sites": [
+        {
+          "atom": 1,
+          "species": "Co",
+          "v2_meV": 27.76531188,
+          "v1_meV": -27.77009526,
+          "total_meV": -0.00478338
+        },
+        {
+          "atom": 2,
+          "species": "Co",
+          "v2_meV": 27.76531188,
+          "v1_meV": -27.77009526,
+          "total_meV": -0.00478338
+        }
+      ]
+    },
+    "PASS": true
+  },
+  "yco5_6": {
+    "returncode": 0,
+    "wall_s": 72.063,
+    "k1_dfpt_wall_s": 54.8606,
+    "scf_wall_s": 17.2021,
+    "vram": {
+      "peak_vram_MiB": 9475,
+      "baseline_vram_MiB": 263,
+      "delta_vram_MiB": 9212,
+      "n_samples": 841
+    },
+    "k1": {
+      "K1_frz_meV": 1.4595384096,
+      "K1_HF_meV": 1.3322473726,
+      "K1_Var_meV": 1.3322473716,
+      "K1_Ward_meV": 1.3322299658,
+      "abs_HF_minus_Var_meV": 9.5640491487e-10,
+      "abs_HF_minus_Ward_meV": 1.7406793682e-05,
+      "M1_perp_muB": 2.0927938035e-15,
+      "site_sum_meV": 1.3322473726,
+      "abs_site_sum_minus_HF_meV": 0.0,
+      "k1_wall_sec": 54.8606,
+      "fgmres_iters": 12,
+      "nks": 63,
+      "sites": [
+        {
+          "atom": 1,
+          "species": "Y",
+          "v2_meV": 61.53153055,
+          "v1_meV": -61.47581656,
+          "total_meV": 0.05571398
+        },
+        {
+          "atom": 2,
+          "species": "Co",
+          "v2_meV": 28.88878349,
+          "v1_meV": -28.65964918,
+          "total_meV": 0.22913431
+        },
+        {
+          "atom": 3,
+          "species": "Co",
+          "v2_meV": 28.88878349,
+          "v1_meV": -28.65964918,
+          "total_meV": 0.22913431
+        },
+        {
+          "atom": 4,
+          "species": "Co",
+          "v2_meV": 28.49191652,
+          "v1_meV": -28.14474439,
+          "total_meV": 0.34717213
+        },
+        {
+          "atom": 5,
+          "species": "Co",
+          "v2_meV": 28.85233101,
+          "v1_meV": -28.6167847,
+          "total_meV": 0.23554631
+        },
+        {
+          "atom": 6,
+          "species": "Co",
+          "v2_meV": 28.85233101,
+          "v1_meV": -28.6167847,
+          "total_meV": 0.23554631
+        }
+      ]
+    },
+    "PASS": true
+  },
+  "yfe11ti_2": {
+    "returncode": 0,
+    "wall_s": 63.508,
+    "k1_dfpt_wall_s": 51.2103,
+    "scf_wall_s": 12.2976,
+    "vram": {
+      "peak_vram_MiB": 10563,
+      "baseline_vram_MiB": 263,
+      "delta_vram_MiB": 10300,
+      "n_samples": 747
+    },
+    "k1": {
+      "K1_frz_meV": -0.6920904812,
+      "K1_HF_meV": -0.894661901,
+      "K1_Var_meV": -0.8946619005,
+      "K1_Ward_meV": -0.8945935451,
+      "abs_HF_minus_Var_meV": 4.514140566e-10,
+      "abs_HF_minus_Ward_meV": 6.835591708e-05,
+      "M1_perp_muB": 1.7809692059e-12,
+      "site_sum_meV": -0.894661901,
+      "abs_site_sum_minus_HF_meV": 2.9502644084e-15,
+      "k1_wall_sec": 51.2103,
+      "fgmres_iters": 20,
+      "nks": 6,
+      "sites": [
+        {
+          "atom": 1,
+          "species": "Y",
+          "v2_meV": 61.08087704,
+          "v1_meV": -61.03801819,
+          "total_meV": 0.04285885
+        },
+        {
+          "atom": 2,
+          "species": "Ti",
+          "v2_meV": 7.79014705,
+          "v1_meV": -7.79212755,
+          "total_meV": -0.0019805
+        },
+        {
+          "atom": 3,
+          "species": "Fe",
+          "v2_meV": 22.48298669,
+          "v1_meV": -22.33488684,
+          "total_meV": 0.14809985
+        },
+        {
+          "atom": 4,
+          "species": "Fe",
+          "v2_meV": 22.35949198,
+          "v1_meV": -22.34217382,
+          "total_meV": 0.01731816
+        },
+        {
+          "atom": 5,
+          "species": "Fe",
+          "v2_meV": 22.35949198,
+          "v1_meV": -22.34217382,
+          "total_meV": 0.01731816
+        },
+        {
+          "atom": 6,
+          "species": "Fe",
+          "v2_meV": 22.44423663,
+          "v1_meV": -22.49188644,
+          "total_meV": -0.04764981
+        },
+        {
+          "atom": 7,
+          "species": "Fe",
+          "v2_meV": 22.44423663,
+          "v1_meV": -22.49188644,
+          "total_meV": -0.04764981
+        },
+        {
+          "atom": 8,
+          "species": "Fe",
+          "v2_meV": 22.57325154,
+          "v1_meV": -22.70186426,
+          "total_meV": -0.12861272
+        },
+        {
+          "atom": 9,
+          "species": "Fe",
+          "v2_meV": 22.42962937,
+          "v1_meV": -22.60586813,
+          "total_meV": -0.17623876
+        },
+        {
+          "atom": 10,
+          "species": "Fe",
+          "v2_meV": 22.47647432,
+          "v1_meV": -22.65600484,
+          "total_meV": -0.17953052
+        },
+        {
+          "atom": 11,
+          "species": "Fe",
+          "v2_meV": 22.47647642,
+          "v1_meV": -22.65600855,
+          "total_meV": -0.17953214
+        },
+        {
+          "atom": 12,
+          "species": "Fe",
+          "v2_meV": 22.47647432,
+          "v1_meV": -22.65600484,
+          "total_meV": -0.17953052
+        },
+        {
+          "atom": 13,
+          "species": "Fe",
+          "v2_meV": 22.47647642,
+          "v1_meV": -22.65600855,
+          "total_meV": -0.17953214
+        }
+      ]
+    },
+    "PASS": true
+  },
+  "all_passed": true
+}

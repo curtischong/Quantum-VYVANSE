@@ -1,0 +1,198 @@
+{
+  "pw_bin": "/opt/qe-work/bin/pw.x",
+  "np": 1,
+  "omp": 1,
+  "env": {},
+  "yco5_10": {
+    "returncode": 0,
+    "wall_s": 187.219,
+    "k1_dfpt_wall_s": 137.637,
+    "scf_wall_s": 49.582,
+    "vram": {
+      "peak_vram_MiB": 6599,
+      "baseline_vram_MiB": 263,
+      "delta_vram_MiB": 6336,
+      "n_samples": 2116
+    },
+    "k1": {
+      "K1_frz_meV": 1.5687868137,
+      "K1_HF_meV": 1.4414131363,
+      "K1_Var_meV": 1.4414131353,
+      "K1_Ward_meV": 1.4413903389,
+      "abs_HF_minus_Var_meV": 1.0001868387e-09,
+      "abs_HF_minus_Ward_meV": 2.2797343499e-05,
+      "M1_perp_muB": 7.3238585065e-15,
+      "site_sum_meV": 1.4414131363,
+      "abs_site_sum_minus_HF_meV": 5.9005288168e-15,
+      "k1_wall_sec": 137.637,
+      "fgmres_iters": 9,
+      "nks": 220,
+      "sites": [
+        {
+          "atom": 1,
+          "species": "Y",
+          "v2_meV": 61.55232002,
+          "v1_meV": -61.51171908,
+          "total_meV": 0.04060095
+        },
+        {
+          "atom": 2,
+          "species": "Co",
+          "v2_meV": 28.9512872,
+          "v1_meV": -28.68947452,
+          "total_meV": 0.26181268
+        },
+        {
+          "atom": 3,
+          "species": "Co",
+          "v2_meV": 28.9512872,
+          "v1_meV": -28.68947452,
+          "total_meV": 0.26181268
+        },
+        {
+          "atom": 4,
+          "species": "Co",
+          "v2_meV": 28.54673669,
+          "v1_meV": -28.18405126,
+          "total_meV": 0.36268543
+        },
+        {
+          "atom": 5,
+          "species": "Co",
+          "v2_meV": 28.89387989,
+          "v1_meV": -28.63662919,
+          "total_meV": 0.2572507
+        },
+        {
+          "atom": 6,
+          "species": "Co",
+          "v2_meV": 28.89387989,
+          "v1_meV": -28.63662919,
+          "total_meV": 0.2572507
+        }
+      ]
+    },
+    "PASS": true
+  },
+  "yfe11ti_4": {
+    "returncode": 0,
+    "wall_s": 212.259,
+    "k1_dfpt_wall_s": 167.3222,
+    "scf_wall_s": 44.937,
+    "vram": {
+      "peak_vram_MiB": 14801,
+      "baseline_vram_MiB": 263,
+      "delta_vram_MiB": 14538,
+      "n_samples": 2511
+    },
+    "k1": {
+      "K1_frz_meV": 0.2489966502,
+      "K1_HF_meV": 0.1275410504,
+      "K1_Var_meV": 0.1275410505,
+      "K1_Ward_meV": 0.1275502115,
+      "abs_HF_minus_Var_meV": 1.5058149541e-11,
+      "abs_HF_minus_Ward_meV": 9.1611001637e-06,
+      "M1_perp_muB": 8.2363689975e-13,
+      "site_sum_meV": 0.1275410504,
+      "abs_site_sum_minus_HF_meV": 3.3928040697e-14,
+      "k1_wall_sec": 167.3222,
+      "fgmres_iters": 17,
+      "nks": 36,
+      "sites": [
+        {
+          "atom": 1,
+          "species": "Y",
+          "v2_meV": 61.13381669,
+          "v1_meV": -61.09972935,
+          "total_meV": 0.03408735
+        },
+        {
+          "atom": 2,
+          "species": "Ti",
+          "v2_meV": 7.77540593,
+          "v1_meV": -7.79754056,
+          "total_meV": -0.02213463
+        },
+        {
+          "atom": 3,
+          "species": "Fe",
+          "v2_meV": 22.56385852,
+          "v1_meV": -22.36169409,
+          "total_meV": 0.20216443
+        },
+        {
+          "atom": 4,
+          "species": "Fe",
+          "v2_meV": 22.39462674,
+          "v1_meV": -22.44300539,
+          "total_meV": -0.04837865
+        },
+        {
+          "atom": 5,
+          "species": "Fe",
+          "v2_meV": 22.39462674,
+          "v1_meV": -22.44300539,
+          "total_meV": -0.04837865
+        },
+        {
+          "atom": 6,
+          "species": "Fe",
+          "v2_meV": 22.56152386,
+          "v1_meV": -22.48292112,
+          "total_meV": 0.07860274
+        },
+        {
+          "atom": 7,
+          "species": "Fe",
+          "v2_meV": 22.56152386,
+          "v1_meV": -22.48292112,
+          "total_meV": 0.07860274
+        },
+        {
+          "atom": 8,
+          "species": "Fe",
+          "v2_meV": 22.5565715,
+          "v1_meV": -22.60233013,
+          "total_meV": -0.04575864
+        },
+        {
+          "atom": 9,
+          "species": "Fe",
+          "v2_meV": 22.57742971,
+          "v1_meV": -22.53964984,
+          "total_meV": 0.03777987
+        },
+        {
+          "atom": 10,
+          "species": "Fe",
+          "v2_meV": 22.57834952,
+          "v1_meV": -22.57302993,
+          "total_meV": 0.00531959
+        },
+        {
+          "atom": 11,
+          "species": "Fe",
+          "v2_meV": 22.49837108,
+          "v1_meV": -22.57321342,
+          "total_meV": -0.07484234
+        },
+        {
+          "atom": 12,
+          "species": "Fe",
+          "v2_meV": 22.57834952,
+          "v1_meV": -22.57302993,
+          "total_meV": 0.00531959
+        },
+        {
+          "atom": 13,
+          "species": "Fe",
+          "v2_meV": 22.49837108,
+          "v1_meV": -22.57321342,
+          "total_meV": -0.07484234
+        }
+      ]
+    },
+    "PASS": true
+  },
+  "all_passed": true
+}

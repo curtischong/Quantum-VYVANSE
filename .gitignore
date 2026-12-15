@@ -1,0 +1,29 @@
+# Build & working directories
+build/
+work/
+qe-vyvanse/
+qe-upstream/
+
+# Compiled artifacts
+*.o
+*.mod
+*.a
+*.so
+*.x
+
+# Quantum ESPRESSO scratch & output files
+*.wfc*
+*.mix*
+*.igk*
+*.save/
+*.xml
+*.dat
+*.out
+CRASH
+
+# Python & OS clutter
+__pycache__/
+*.py[cod]
+.DS_Store
+.vscode/
+.idea/
