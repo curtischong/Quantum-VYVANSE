@@ -39,12 +39,12 @@ If you publish results computed with Quantum-VYVANSE, please cite the core Quant
 Quantum-VYVANSE's unified build (`patches/dm_qe_plus_wave6_unified.patch`, built by `scripts/build_vyvanse.sh`) builds directly on top of `dm_qe@459623780` and preserves and integrates Discovered Materials' GPU optimizations:
 
 1. **GPU-Resident Phonon DFPT Engine (`PHonon/PH/`):**
-   - Device-resident DFPT and Sternheimer solver infrastructure (`dfpt_dev.f90`, `nscf_dev.f90`, `usaug_dev.f90`, `dvbare_dev.f90`, `dyn_dev.f90`, `phq_setup_dev.f90`, `beta_cache.f90`), providing the `ph.x` speedups at both $\Gamma$ and finite $q$-points.
+   - Device-resident DFPT and Sternheimer solver infrastructure (`dfpt_dev.f90`, `nscf_dev.f90`, `usaug_dev.f90`, `dvbare_dev.f90`, `dyn_dev.f90`, `phq_setup_dev.f90`, `beta_cache.f90`), providing the `ph.x` speedups at both Γ and finite q-points.
 2. **Batched Collinear Hybrid Functional (`EXX`) Engine (`PW/src/exx_bp.f90`):**
    - Device-resident `exxinit` orbital buffer population, L2-blocked batched `vexx_bp_k_gpu_fast` pair-density exchange evaluation, device-cached Coulomb kernels, optional single-precision pair-FFT mode (`QE_EXX_SP`), and GPU-resident ultrasoft/PAW EXX augmentation, forces, and stress.
    - Quantum-VYVANSE extends this `dm_qe` foundation in `PW/src/exx_bp.f90` with full **noncollinear + spin-orbit coupling (`noncolin = .true.`, `lspinorb = .true.`, `domag = .true.`)** GPU `exxinit` and batched spinor `vexx_fast_main_nc_{dp,sp}` support.
 3. **Small-Subspace Host-LAPACK Fallback (`LAXlib/cdiaghg.f90`):**
-   - Host LAPACK fallback for tiny subspace eigenvalue problems ($n \le 64$) where cuSOLVER launch overhead dominates.
+   - Host LAPACK fallback for tiny subspace eigenvalue problems (n ≤ 64) where cuSOLVER launch overhead dominates.
 
 We gratefully acknowledge the Discovered Materials team for publishing `dm_qe` openly under `GPL-2.0-or-later`, making this unified build possible.
 
@@ -57,8 +57,8 @@ All original CUDA kernels, Fortran modules, patch scripts, verification harnesse
 - `patches/qe_gpu_accel.cu` — Custom CUDA kernels (1D phase-tiled separable Kleinman–Bylander projectors, batched/SRAM-tiled `vloc_psi`, Ozaki-II CRT INT8 Tensor Core FP64-emulated GEMMs, Stoner–LDOS GPU charge/spin mixer, real-space nonlocal projector pass, multi-stream k-point orchestrator).
 - `patches/qe_mc_pbe.cu` — Smooth variational multicollinear PBE (`MC-PBE`) functional and exact dual-jet linear-response kernel.
 - `patches/qe_gpu_accel_mod.f90`, `patches/qe_gpu_wrappers.f90` — Runtime configuration, device memory pools, collinear/multigrid continuation SCF controller, mixed-precision Davidson locking, and ISO C bindings.
-- `patches/qe_k1_dfpt.f90` — Single-orientation self-consistent magnetic anisotropy ($K_1$) DFPT driver with FGMRES, Stoner–LDOS preconditioning, and exact atomic site decomposition.
-- `patches/qe_opencore_4f.f90` and `companion/qe_opencore_4f_ci.py` — Spherical $4f$ open-core density injection, rank-14 Pauli orthogonalization projector, Fourier–Bessel $B_k^q / B_{\text{ex}}^{\text{OC}}$ extraction, and exact 14-spin-orbital $4f^n$ multiplet CI solver.
+- `patches/qe_k1_dfpt.f90` — Single-orientation self-consistent magnetic anisotropy (K<sub>1</sub>) DFPT driver with FGMRES, Stoner–LDOS preconditioning, and exact atomic site decomposition.
+- `patches/qe_opencore_4f.f90` and `companion/qe_opencore_4f_ci.py` — Spherical 4f open-core density injection, rank-14 Pauli orthogonalization projector, Fourier–Bessel B<sub>k</sub><sup>q</sup> / B<sub>ex</sub><sup>OC</sup> extraction, and exact 14-spin-orbital 4f<sup>n</sup> multiplet CI solver.
 - `patches/apply_nc_exx_gpu.py`, `patches/apply_qe_accel.py`, `patches/apply_qe_features.py` — Reproducible source patchers (including the noncollinear+SOC GPU `exxinit` and batched spinor `vexx` extension).
 - `patches/dm_qe_plus_wave6_unified.patch` and `patches/qe76_gpu_accel_and_features.patch` — Unified (`dm_qe` + Quantum-VYVANSE) and standalone (`qe-7.6` + Quantum-VYVANSE) diff bundles.
 

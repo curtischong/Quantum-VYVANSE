@@ -7,8 +7,8 @@
 **Quantum-VYVANSE** is a `GPL-2.0-or-later` GPU-accelerated extension of [Quantum ESPRESSO](https://www.quantum-espresso.org) built on top of [Discovered Materials' `dm_qe`](https://github.com/discovered-materials/dm_qe) (`459623780`). It combines a full-stack CUDA/OpenACC acceleration engine for `pw.x` (noncollinear+SOC, collinear, and hybrid functionals) and `ph.x` with three net-new first-principles magnetic-materials capabilities:
 
 1. **Smooth Variational Multicollinear PBE (`MC-PBE`)** with an exact dual-jet CUDA linear-response kernel.
-2. **Single-Orientation Self-Consistent $K_1$ DFPT** with exact atomic site decomposition ($K_1 = \sum_I K_{1,I}$).
-3. **Spherical Open-Core $4f$ + Rank-14 Pauli Orthogonalization Shift** coupled to an exact **14-spin-orbital $4f^n$ multiplet CI** solver for rare-earth permanent magnets ($\text{SmCo}_5$, 68-atom $\text{Nd}_2\text{Fe}_{14}\text{B}$).
+2. **Single-Orientation Self-Consistent K<sub>1</sub> DFPT** with exact atomic site decomposition (K<sub>1</sub> = ∑<sub>I</sub> K<sub>1,I</sub>).
+3. **Spherical Open-Core 4f + Rank-14 Pauli Orthogonalization Shift** coupled to an exact **14-spin-orbital 4f<sup>n</sup> multiplet CI** solver for rare-earth permanent magnets (SmCo<sub>5</sub>, 68-atom Nd<sub>2</sub>Fe<sub>14</sub>B).
 
 Every optimization verifies exact physics parity against unmodified upstream Quantum ESPRESSO 7.6 GPU (`|ΔE| ≤ 3×10⁻⁸ Ry` across the noncollinear+SOC SCF and noncollinear+SOC hybrid suites) and reduces peak VRAM on large 64-atom magnetic supercells.
 
@@ -16,27 +16,27 @@ Every optimization verifies exact physics parity against unmodified upstream Qua
 
 ## Benchmarks vs. Upstream Quantum ESPRESSO 7.6 GPU
 
-All benchmarks below compare **Quantum-VYVANSE** directly against **pinned unmodified upstream Quantum ESPRESSO 7.6 GPU** (`qe-7.6`, commit `9f93ddec427d2b9a45bb72d828c6d324f62fcabd`) on an idle **NVIDIA H100 NVL (94 GiB)** using NVIDIA HPC SDK 25.5 / CUDA 12.9 (`--with-cuda-cc=90`), single MPI rank (`-np 1`, `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`) with default runtime settings, unless explicitly noted as CUDA MPS (`-np N -nk N`). Input decks, pseudopotentials, cutoffs (`ecutwfc`), $k$-meshes, and convergence thresholds (`conv_thr`) are bit-for-bit identical between upstream QE 7.6 and Quantum-VYVANSE. Full machine-readable JSON receipts are archived in [`results/`](./results/).
+All benchmarks below compare **Quantum-VYVANSE** directly against **pinned unmodified upstream Quantum ESPRESSO 7.6 GPU** (`qe-7.6`, commit `9f93ddec427d2b9a45bb72d828c6d324f62fcabd`) on an idle **NVIDIA H100 NVL (94 GiB)** using NVIDIA HPC SDK 25.5 / CUDA 12.9 (`--with-cuda-cc=90`), single MPI rank (`-np 1`, `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`) with default runtime settings, unless explicitly noted as CUDA MPS (`-np N -nk N`). Input decks, pseudopotentials, cutoffs (`ecutwfc`), k-meshes, and convergence thresholds (`conv_thr`) are bit-for-bit identical between upstream QE 7.6 and Quantum-VYVANSE. Full machine-readable JSON receipts are archived in [`results/`](./results/).
 
 ### 1. Noncollinear + Spin-Orbit Coupling (`pw.x` SCF, `-np 1 --omp 1`)
 
-| Benchmark | Atoms / $k$-mesh / `nbnd` | Upstream QE 7.6 | Quantum-VYVANSE | Speedup | $\|\Delta E\|$ (Ry) | Peak VRAM (Upstream → VYVANSE) |
+| Benchmark | Atoms / k-mesh / `nbnd` | Upstream QE 7.6 | Quantum-VYVANSE | Speedup | \|ΔE\| (Ry) | Peak VRAM (Upstream → VYVANSE) |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: |
-| `hcp_co_12` ($\mathbf{m}\parallel c$) | 2 at, $12\times12\times8$, 40 | 43.19 s (12 it) | **4.90 s** (10 it) | **8.82×** | `0.0e+00` | 1,987 → 3,365 MiB |
-| `hcp_co_12` ($\mathbf{m}\parallel a$) | 2 at, $12\times12\times8$, 40 | 95.92 s (12 it) | **6.38 s** (10 it) | **15.03×** | `0.0e+00` | 1,989 → 3,791 MiB |
-| `yco5_6` ($\mathbf{m}\parallel c$) | 6 at, $6\times6\times6$, 120 | 63.64 s (21 it) | **9.04 s** (16 it) | **7.04×** | `0.0e+00` | 2,407 → 5,411 MiB |
-| `yco5_6` ($\mathbf{m}\parallel a$) | 6 at, $6\times6\times6$, 120 | 123.86 s (23 it) | **12.32 s** (17 it) | **10.05×** | `0.0e+00` | 2,409 → 6,427 MiB |
-| `yfe11ti_2` ($\mathbf{m}\parallel c$) | 13 at, $2\times2\times2$, 224 | 77.49 s (46 it) | **11.84 s** (21 it) | **6.54×** | `3.0e-08` | 3,133 → 6,313 MiB |
-| `yco5_10` ($\mathbf{m}\parallel c$) | 6 at, $10\times10\times8$, 120 | 150.75 s (19 it) | **15.04 s** (17 it) | **10.02×** | `1.0e-08` | 2,413 → 7,259 MiB |
-| `yfe11ti_4` ($\mathbf{m}\parallel c$) | 13 at, $4\times4\times4$, 224 | 387.24 s (48 it) | **25.49 s** (20 it) | **15.19×** | `0.0e+00` | 3,249 → 9,283 MiB |
-| `fe32_soc` ($\mathbf{m}\parallel z$) | 32 at, $2\times2\times2$, 320 | 99.09 s (32 it) | **17.32 s** (14 it) | **5.72×** | `3.0e-08` | 7,067 → 9,675 MiB |
-| `fe64_soc` ($\mathbf{m}\parallel z$) | 64 at, $\Gamma$, 640 | 499.31 s (45 it) | **81.36 s** (15 it) | **6.14×** | `2.0e-08` | **21,413 → 21,179 MiB (−234 MiB)** |
-| **9-Case Summary** | **Aggregate / Geo Mean** | **1,540.49 s** | **183.69 s** | **8.84× geomean** (8.39× agg) | **$\Delta\text{MAE} = 0.0000\text{ meV}$** | Receipts: [`vyvanse_soc_{core,large}.json`](./results/) |
+| `hcp_co_12` (**m** ∥ c) | 2 at, 12×12×8, 40 | 43.19 s (12 it) | **4.90 s** (10 it) | **8.82×** | `0.0e+00` | 1,987 → 3,365 MiB |
+| `hcp_co_12` (**m** ∥ a) | 2 at, 12×12×8, 40 | 95.92 s (12 it) | **6.38 s** (10 it) | **15.03×** | `0.0e+00` | 1,989 → 3,791 MiB |
+| `yco5_6` (**m** ∥ c) | 6 at, 6×6×6, 120 | 63.64 s (21 it) | **9.04 s** (16 it) | **7.04×** | `0.0e+00` | 2,407 → 5,411 MiB |
+| `yco5_6` (**m** ∥ a) | 6 at, 6×6×6, 120 | 123.86 s (23 it) | **12.32 s** (17 it) | **10.05×** | `0.0e+00` | 2,409 → 6,427 MiB |
+| `yfe11ti_2` (**m** ∥ c) | 13 at, 2×2×2, 224 | 77.49 s (46 it) | **11.84 s** (21 it) | **6.54×** | `3.0e-08` | 3,133 → 6,313 MiB |
+| `yco5_10` (**m** ∥ c) | 6 at, 10×10×8, 120 | 150.75 s (19 it) | **15.04 s** (17 it) | **10.02×** | `1.0e-08` | 2,413 → 7,259 MiB |
+| `yfe11ti_4` (**m** ∥ c) | 13 at, 4×4×4, 224 | 387.24 s (48 it) | **25.49 s** (20 it) | **15.19×** | `0.0e+00` | 3,249 → 9,283 MiB |
+| `fe32_soc` (**m** ∥ z) | 32 at, 2×2×2, 320 | 99.09 s (32 it) | **17.32 s** (14 it) | **5.72×** | `3.0e-08` | 7,067 → 9,675 MiB |
+| `fe64_soc` (**m** ∥ z) | 64 at, Γ, 640 | 499.31 s (45 it) | **81.36 s** (15 it) | **6.14×** | `2.0e-08` | **21,413 → 21,179 MiB (−234 MiB)** |
+| **9-Case Summary** | **Aggregate / Geo Mean** | **1,540.49 s** | **183.69 s** | **8.84× geomean** (8.39× agg) | **ΔMAE = 0.0000 meV** | Receipts: [`vyvanse_soc_{core,large}.json`](./results/) |
 
 <details>
 <summary><strong>Optional CUDA MPS Multi-Pool Scaling (<code>-np N -nk N</code> on single H100 vs. single-rank Upstream QE 7.6)</strong></summary>
 
-| Benchmark | MPS Ranks (`-nk`) | Upstream QE 7.6 (`-np 1`) | Quantum-VYVANSE (MPS) | Speedup | $\|\Delta E\|$ (Ry) | Peak VRAM |
+| Benchmark | MPS Ranks (`-nk`) | Upstream QE 7.6 (`-np 1`) | Quantum-VYVANSE (MPS) | Speedup | \|ΔE\| (Ry) | Peak VRAM |
 | :--- | :---: | ---: | ---: | ---: | ---: | ---: |
 | `hcp_co_12/z` | 4 | 43.19 s | 5.42 s (10 it) | **7.97×** | `0.0e+00` | 8,262 MiB |
 | `hcp_co_12/a90` | 4 | 95.92 s | 6.54 s (10 it) | **14.66×** | `0.0e+00` | 8,750 MiB |
@@ -53,14 +53,14 @@ All benchmarks below compare **Quantum-VYVANSE** directly against **pinned unmod
 
 In upstream QE 7.6, `noncolin = .true.` forces `exxinit` onto the host CPU and disables batched GPU pair-density evaluation. Quantum-VYVANSE implements a full GPU-resident spinor `exxinit` and batched spinor `vexx_fast_main_nc_{dp,sp}` kernel (supporting both time-reversal symmetric and ferromagnetic `domag = .true.` systems):
 
-| Benchmark (`HSE06 + SOC`) | Upstream QE 7.6 Wall | Quantum-VYVANSE Wall (FP64 / `SP=1`) | Wall Speedup | PWSCF Speedup | `exxinit` (Up → VYV) | $\|\Delta E\|$ (Ry) |
+| Benchmark (`HSE06 + SOC`) | Upstream QE 7.6 Wall | Quantum-VYVANSE Wall (FP64 / `SP=1`) | Wall Speedup | PWSCF Speedup | `exxinit` (Up → VYV) | \|ΔE\| (Ry) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `Si` ($4^3\ k, 2^3\ q$, 50 Ry) | 51.17 s | **4.36 s** / 4.41 s | **11.7×** | **14.7×** | 45.68 s → 0.15 s (305×) | `0.00e+00` |
-| `Si` ($6^3\ k, 2^3\ q$, 50 Ry) | 243.52 s | **5.12 s** / 5.22 s | **47.6×** | **58.3×** | 231.12 s → 0.18 s (1,284×) | `0.00e+00` |
-| `fcc-Au` $5d$ ($4^3\ k, 2^3\ q$, 60 Ry) | 222.07 s | 7.09 s / **7.04 s** | **31.3×** (31.5×) | **36.2×** | 210.12 s → 0.14 s (1,501×) | `0.00e+00` |
-| Monolayer `MoS₂` ($6\times6\times1\ k$, 50 Ry) | >360.0 s (timeout) | 15.63 s / **14.97 s** | **>23.0×** (>24.1×) | **>24.6×** | → 0.36 s | Converged (`-182.96217041 Ry`) |
-| Ferromagnetic `hcp-Co` (`domag`, $4\times4\times2\ k$) | >360.0 s (timeout) | 17.69 s / **17.45 s** | **>20.4×** (>20.6×) | **>21.5×** | → 0.86 s | Exact $M = [0, 0, 3.37]/4.08\,\mu_B$ |
-| Ferromagnetic `hcp-Co` (`domag`, $2\times2\times1\ k, 1^3\ q$) | 14.41 s | **5.58 s** | **2.58×** | **2.89×** | 5.97 s → 0.14 s (43×) | `0.00e+00` (exact $M = 3.00/3.81\,\mu_B$) |
+| `Si` (4<sup>3</sup> k, 2<sup>3</sup> q, 50 Ry) | 51.17 s | **4.36 s** / 4.41 s | **11.7×** | **14.7×** | 45.68 s → 0.15 s (305×) | `0.00e+00` |
+| `Si` (6<sup>3</sup> k, 2<sup>3</sup> q, 50 Ry) | 243.52 s | **5.12 s** / 5.22 s | **47.6×** | **58.3×** | 231.12 s → 0.18 s (1,284×) | `0.00e+00` |
+| `fcc-Au` 5d (4<sup>3</sup> k, 2<sup>3</sup> q, 60 Ry) | 222.07 s | 7.09 s / **7.04 s** | **31.3×** (31.5×) | **36.2×** | 210.12 s → 0.14 s (1,501×) | `0.00e+00` |
+| Monolayer MoS<sub>2</sub> (6×6×1 k, 50 Ry) | >360.0 s (timeout) | 15.63 s / **14.97 s** | **>23.0×** (>24.1×) | **>24.6×** | → 0.36 s | Converged (`-182.96217041 Ry`) |
+| Ferromagnetic `hcp-Co` (`domag`, 4×4×2 k) | >360.0 s (timeout) | 17.69 s / **17.45 s** | **>20.4×** (>20.6×) | **>21.5×** | → 0.86 s | Exact M = [0, 0, 3.37] / 4.08 μ<sub>B</sub> |
+| Ferromagnetic `hcp-Co` (`domag`, 2×2×1 k, 1<sup>3</sup> q) | 14.41 s | **5.58 s** | **2.58×** | **2.89×** | 5.97 s → 0.14 s (43×) | `0.00e+00` (exact M = 3.00 / 3.81 μ<sub>B</sub>) |
 
 Receipt: [`results/vyvanse_nc_exx_soc.json`](./results/vyvanse_nc_exx_soc.json).
 
@@ -70,15 +70,15 @@ Built on Discovered Materials' `dm_qe` GPU `ph.x` and batched collinear `EXX` en
 
 | Benchmark | Upstream QE 7.6 Wall | Quantum-VYVANSE Wall | Wall Speedup | Internal `PWSCF`/`PH` Speedup | Notes / Parity |
 | :--- | ---: | ---: | ---: | ---: | :--- |
-| `Si` USPP `HSE06` ($6^3\ k, 2^3\ q$, 35 Ry) | 85.29 s | **4.30 s** | **19.9×** | **25.1×** | $\|\Delta E\| = 0.00\times10^0\text{ Ry}$ (`-21.23690794 Ry`) |
-| `Si₈` USPP `HSE06` (8-at, $4^3\ k, 2^3\ q$, 35 Ry) | >600.0 s (EXX it 1) | **21.00 s** | **>28.6×** | **>30×** | Converged (`-85.02823879 Ry`) |
-| `Si` NC `HSE06` ($10^3\ k, 2^3\ q$, 60 Ry) | 25.33 s | **5.87 s** | **4.31×** | **4.89×** | Matches `q-e@develop` to `0.00e+00 Ry`\* |
-| Monolayer `MoS₂` `HSE06` ($6\times6\times1\ k, 2\times2\times1\ q$) | 15.23 s | **6.57 s** | **2.32×** | **2.53×** | Matches `q-e@develop` to `0.00e+00 Ry`\* |
-| Collinear `Fe₁₆` PBE (`nspin=2`, $4^3\ k$, 80 Ry) | 39.41 s (27 it) | **14.49 s** (15 it) | **2.72×** | **2.83×** | Matches `q-e@develop` to `0.00e+00 Ry`\* |
-| `Si` `ph.x` at $\Gamma$ (`epsil = .true.`) | 11.00 s | **3.34 s** | **3.29×** | **4.19×** (`PH`) | $\epsilon_\infty = 24.8327$, $\omega_{\text{TO}} = 519.31\text{ cm}^{-1}$ |
-| `Si` `ph.x` at $q = (0.3, 0.2, 0.1)$ | 59.87 s | **4.91 s** | **12.2×** | **14.9×** (`PH`) | Max $|\Delta\omega| < 0.03\text{ cm}^{-1}$ across all 6 modes |
+| `Si` USPP `HSE06` (6<sup>3</sup> k, 2<sup>3</sup> q, 35 Ry) | 85.29 s | **4.30 s** | **19.9×** | **25.1×** | \|ΔE\| = `0.00e+00 Ry` (`-21.23690794 Ry`) |
+| Si<sub>8</sub> USPP `HSE06` (8-at, 4<sup>3</sup> k, 2<sup>3</sup> q, 35 Ry) | >600.0 s (EXX it 1) | **21.00 s** | **>28.6×** | **>30×** | Converged (`-85.02823879 Ry`) |
+| `Si` NC `HSE06` (10<sup>3</sup> k, 2<sup>3</sup> q, 60 Ry) | 25.33 s | **5.87 s** | **4.31×** | **4.89×** | Matches `q-e@develop` to `0.00e+00 Ry`\* |
+| Monolayer MoS<sub>2</sub> `HSE06` (6×6×1 k, 2×2×1 q) | 15.23 s | **6.57 s** | **2.32×** | **2.53×** | Matches `q-e@develop` to `0.00e+00 Ry`\* |
+| Collinear Fe<sub>16</sub> PBE (`nspin=2`, 4<sup>3</sup> k, 80 Ry) | 39.41 s (27 it) | **14.49 s** (15 it) | **2.72×** | **2.83×** | Matches `q-e@develop` to `0.00e+00 Ry`\* |
+| `Si` `ph.x` at Γ (`epsil = .true.`) | 11.00 s | **3.34 s** | **3.29×** | **4.19×** (`PH`) | ε<sub>∞</sub> = 24.8327, ω<sub>TO</sub> = 519.31 cm<sup>−1</sup> |
+| `Si` `ph.x` at q = (0.3, 0.2, 0.1) | 59.87 s | **4.91 s** | **12.2×** | **14.9×** (`PH`) | Max \|Δω\| < 0.03 cm<sup>−1</sup> across all 6 modes |
 
-*\*Because the unified build branches from `dm_qe` (based on upstream `q-e@develop`), `Si` NC `HSE06`, collinear `MoS₂` `HSE06`, and collinear `Fe₁₆` inherit upstream `q-e@develop`'s updated `XClib`/`EXX` baseline energy and match unmodified `q-e@develop` to `0.00e+00 Ry`. Receipt: [`results/vyvanse_hybrids_and_ph.json`](./results/vyvanse_hybrids_and_ph.json).*
+*\*Because the unified build branches from `dm_qe` (based on upstream `q-e@develop`), `Si` NC `HSE06`, collinear MoS<sub>2</sub> `HSE06`, and collinear Fe<sub>16</sub> inherit upstream `q-e@develop`'s updated `XClib`/`EXX` baseline energy and match unmodified `q-e@develop` to `0.00e+00 Ry`. Receipt: [`results/vyvanse_hybrids_and_ph.json`](./results/vyvanse_hybrids_and_ph.json).*
 
 ---
 
@@ -88,13 +88,15 @@ Quantum-VYVANSE introduces three tightly integrated capabilities inside `pw.x` (
 
 ### Feature 1: Smooth Variational Multicollinear PBE (`MC-PBE`) + Exact Dual-Jet Kernel
 
-**Motivation.** Upstream Quantum ESPRESSO's noncollinear PBE functional projects gradients onto the local magnetization unit vector $\hat{\mathbf{m}}(\mathbf{r}) = \mathbf{m}(\mathbf{r})/|\mathbf{m}(\mathbf{r})|$, introducing a non-analytic cusp wherever $|\mathbf{m}(\mathbf{r})| \to 0$ (interstitial regions, nodal planes, non-magnetic atoms). While benign in many static total-energy runs, that cusp causes severe numerical instabilities in noncollinear linear response ($d\mathbf{V}_{\text{xc}}/d\mathbf{m}$).
+**Motivation.** Upstream Quantum ESPRESSO's noncollinear PBE functional projects gradients onto the local magnetization unit vector <b>m̂</b>(<b>r</b>) = <b>m</b>(<b>r</b>) / |<b>m</b>(<b>r</b>)|, introducing a non-analytic cusp wherever |<b>m</b>(<b>r</b>)| → 0 (interstitial regions, nodal planes, non-magnetic atoms). While benign in many static total-energy runs, that cusp causes severe numerical instabilities in noncollinear linear response (d<b>V</b><sub>xc</sub>/d<b>m</b>).
 
-**Implementation (`UtilXlib/qe_mc_pbe.cu`).** Quantum-VYVANSE adds a smooth, variationally consistent multicollinear PBE functional constructed by averaging collinear PBE over an isotropic spherical quadrature of $N_{\Omega}$ spin projection axes $\hat{\mathbf{u}}_q$ (`mc_xc_order`, default `12`):
+**Implementation (`UtilXlib/qe_mc_pbe.cu`).** Quantum-VYVANSE adds a smooth, variationally consistent multicollinear PBE functional constructed by averaging collinear PBE over an isotropic spherical quadrature of N<sub>Ω</sub> spin projection axes <b>û</b><sub>q</sub> (`mc_xc_order`, default `12`):
 
-$$E_{\text{xc}}^{\text{MC-PBE}}[n, \mathbf{m}] = \int d\mathbf{r}\, \sum_{q=1}^{N_\Omega} w_q\, \varepsilon_{\text{xc}}^{\text{PBE}}\!\left(n_q^+, n_q^-, |\nabla n_q^+|, |\nabla n_q^-|\right), \qquad n_q^\pm = \frac{1}{2}\!\left(n \pm \hat{\mathbf{u}}_q \cdot \mathbf{m}\right).$$
+```math
+E_{\text{xc}}^{\text{MC-PBE}}[n, \mathbf{m}] = \int d\mathbf{r}\, \sum_{q=1}^{N_\Omega} w_q\, \varepsilon_{\text{xc}}^{\text{PBE}}\!\left(n_q^+, n_q^-, |\nabla n_q^+|, |\nabla n_q^-|\right), \qquad n_q^\pm = \frac{1}{2}\!\left(n \pm \hat{\mathbf{u}}_q \cdot \mathbf{m}\right).
+```
 
-Because every quadrature term is smooth through $\mathbf{m} = \mathbf{0}$ and invariant under global spin rotations, the functional has an analytic, symmetric second derivative everywhere. `qe_mc_pbe.cu` evaluates both the potential $(v_0, \mathbf{B}_{\text{xc}})$ and the exact linear-response kernel $(dV_{\text{xc}}/dn, dV_{\text{xc}}/d\mathbf{m})$ on GPU via exact dual-jet differentiation, plugged directly into `PW/src/v_of_rho.f90` and `LR_Modules/dv_of_drho.f90`.
+Because every quadrature term is smooth through <b>m</b> = <b>0</b> and invariant under global spin rotations, the functional has an analytic, symmetric second derivative everywhere. `qe_mc_pbe.cu` evaluates both the potential (v<sub>0</sub>, <b>B</b><sub>xc</sub>) and the exact linear-response kernel (dV<sub>xc</sub>/dn, dV<sub>xc</sub>/d<b>m</b>) on GPU via exact dual-jet differentiation, plugged directly into `PW/src/v_of_rho.f90` and `LR_Modules/dv_of_drho.f90`.
 
 **Usage in `pw.x` (`&SYSTEM`):**
 ```fortran
@@ -114,19 +116,21 @@ Because every quadrature term is smooth through $\mathbf{m} = \mathbf{0}$ and in
 
 ---
 
-### Feature 2: Single-Orientation Self-Consistent $K_1$ DFPT + Exact Atomic Site Decomposition
+### Feature 2: Single-Orientation Self-Consistent K<sub>1</sub> DFPT + Exact Atomic Site Decomposition
 
-**Motivation.** Computing the uniaxial magnetocrystalline anisotropy constant $K_1$ by subtracting two total-energy SCF runs ($\Delta E = E[\mathbf{m}\parallel a] - E[\mathbf{m}\parallel c]$) requires resolving sub-meV differences out of $10^4\text{–}10^5\text{ eV}$ total energies, amplifies $k$-mesh and symmetry-breaking noise, doubles the required SCF work, and gives no direct way to decompose $K_1$ onto individual crystallographic sites.
+**Motivation.** Computing the uniaxial magnetocrystalline anisotropy constant K<sub>1</sub> by subtracting two total-energy SCF runs (ΔE = E[<b>m</b> ∥ a] − E[<b>m</b> ∥ c]) requires resolving sub-meV differences out of 10<sup>4</sup>–10<sup>5</sup> eV total energies, amplifies k-mesh and symmetry-breaking noise, doubles the required SCF work, and gives no direct way to decompose K<sub>1</sub> onto individual crystallographic sites.
 
-**Implementation (`PW/src/qe_k1_dfpt.f90`).** Enabled via `l_k1_dfpt = .true.` (paired with `mc_pbe = .true.`), Quantum-VYVANSE runs **one** ground-state SCF calculation along the reference axis (e.g., $\hat{\mathbf{z}}$) and immediately performs a self-consistent spin-co-moving unitary rotation perturbation $U(\theta) = \exp(-i \frac{\theta}{2} \hat{\mathbf{n}}_{\text{rot}} \cdot \boldsymbol{\sigma})$.
+**Implementation (`PW/src/qe_k1_dfpt.f90`).** Enabled via `l_k1_dfpt = .true.` (paired with `mc_pbe = .true.`), Quantum-VYVANSE runs **one** ground-state SCF calculation along the reference axis (e.g., <b>ẑ</b>) and immediately performs a self-consistent spin-co-moving unitary rotation perturbation U(θ) = exp(−i (θ/2) <b>n̂</b><sub>rot</sub> · <b>σ</b>).
 
-1. In the co-moving frame, the perturbation enters strictly through the spin-orbit coupling commutator $H^{(1)}_{\text{SOC}}$ and $H^{(2)}_{\text{SOC}}$ on the nonlocal pseudopotential projectors, while a global transverse Lagrange multiplier $\boldsymbol{\lambda}^{(1)}\cdot\boldsymbol{\sigma}$ enforces zero net transverse moment drift ($\mathbf{M}_1^\perp = \mathbf{0}$).
+1. In the co-moving frame, the perturbation enters strictly through the spin-orbit coupling commutators H<sup>(1)</sup><sub>SOC</sub> and H<sup>(2)</sup><sub>SOC</sub> on the nonlocal pseudopotential projectors, while a global transverse Lagrange multiplier <b>λ</b><sup>(1)</sup> · <b>σ</b> enforces zero net transverse moment drift (<b>M</b><sub>1</sub><sup>⊥</sup> = <b>0</b>).
 2. Self-consistent charge/spin response is converged via a GPU-resident **Stoner–LDOS preconditioned FGMRES** outer loop wrapping a zero-sync device **Sternheimer CG** solver with conduction-subspace deflation.
-3. At convergence, `pw.x` reports **three independent exact estimators** of $K_1$ — Hellmann–Feynman ($K_1^{\text{HF}}$), variational second-order ($K_1^{\text{Var}}$), and the Ward-identity torque form ($K_1^{\text{Ward}}$) — along with an **exact additive atomic site decomposition**:
+3. At convergence, `pw.x` reports **three independent exact estimators** of K<sub>1</sub> — Hellmann–Feynman (K<sub>1</sub><sup>HF</sup>), variational second-order (K<sub>1</sub><sup>Var</sup>), and the Ward-identity torque form (K<sub>1</sub><sup>Ward</sup>) — along with an **exact additive atomic site decomposition**:
 
-$$K_1 = \sum_{I=1}^{N_{\text{at}}} K_{1,I}, \qquad K_{1,I} = K_{1,I}^{(2)} + K_{1,I}^{(1)},$$
+   ```math
+   K_1 = \sum_{I=1}^{N_{\text{at}}} K_{1,I}, \qquad K_{1,I} = K_{1,I}^{(2)} + K_{1,I}^{(1)},
+   ```
 
-where every atom's second-order bare SOC term and first-order response term sum identically to $K_1^{\text{HF}}$ to machine precision (`≤ 3×10⁻¹⁴ meV`).
+   where every atom's second-order bare SOC term and first-order response term sum identically to K<sub>1</sub><sup>HF</sup> to machine precision (`≤ 3×10⁻¹⁴ meV`).
 
 **Usage in `pw.x` (`&SYSTEM`):**
 ```fortran
@@ -143,7 +147,7 @@ where every atom's second-order bare SOC term and first-order response term sum 
 
 **H100 Verification ([`results/vyvanse_feature2_k1_core.json`](./results/vyvanse_feature2_k1_core.json), [`results/vyvanse_feature2_k1_prod.json`](./results/vyvanse_feature2_k1_prod.json)):**
 
-| System | Total Wall (SCF + DFPT) | FGMRES Iters | $K_1^{\text{HF}}$ (meV) | $\|K_1^{\text{HF}} - K_1^{\text{Var}}\|$ | $\|K_1^{\text{HF}} - K_1^{\text{Ward}}\|$ | $\|\sum_I K_{1,I} - K_1^{\text{HF}}\|$ | $\|\mathbf{M}_1^\perp\|$ ($\mu_B$) |
+| System | Total Wall (SCF + DFPT) | FGMRES Iters | K<sub>1</sub><sup>HF</sup> (meV) | \|K<sub>1</sub><sup>HF</sup> − K<sub>1</sub><sup>Var</sup>\| | \|K<sub>1</sub><sup>HF</sup> − K<sub>1</sub><sup>Ward</sup>\| | \|∑<sub>I</sub> K<sub>1,I</sub> − K<sub>1</sub><sup>HF</sup>\| | \|<b>M</b><sub>1</sub><sup>⊥</sup>\| (μ<sub>B</sub>) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `hcp_co_12` | **30.15 s** (21.03 s DFPT)\* | 9 | `-0.009567` | `1.20e-11` | `6.90e-07` | `5.90e-15` | `1.63e-18` |
 | `yco5_6` | **72.06 s** (54.86 s DFPT)\* | 12 | `+1.332247` | `9.56e-10` | `1.74e-05` | `0.00e+00` | `2.09e-15` |
@@ -151,30 +155,32 @@ where every atom's second-order bare SOC term and first-order response term sum 
 | `yco5_10` | **187.22 s** (137.64 s DFPT) | 9 | `+1.441413` | `1.00e-09` | `2.28e-05` | `5.90e-15` | `7.32e-15` |
 | `yfe11ti_4` | **212.26 s** (167.32 s DFPT) | 17 | `+0.127541` | `1.51e-11` | `9.16e-06` | `3.39e-14` | `8.24e-13` |
 
-*\*Compared against upstream QE 7.6 GPU 2-direction SCF finite differences (`z` + `a90`), single-orientation $K_1$ DFPT is **4.61× faster** on `hcp_co_12` (`139.11 s → 30.15 s`) and **2.60× faster** on `yco5_6` (`187.50 s → 72.06 s`) while simultaneously delivering exact site attribution.*
+*\*Compared against upstream QE 7.6 GPU 2-direction SCF finite differences (`z` + `a90`), single-orientation K<sub>1</sub> DFPT is **4.61× faster** on `hcp_co_12` (`139.11 s → 30.15 s`) and **2.60× faster** on `yco5_6` (`187.50 s → 72.06 s`) while simultaneously delivering exact site attribution.*
 
-**Example Exact Site Decomposition — $\text{YCo}_5$ (`yco5_10`, $K_1 = +1.441413\text{ meV/f.u.}$):**
+**Example Exact Site Decomposition — YCo<sub>5</sub> (`yco5_10`, K<sub>1</sub> = +1.441413 meV/f.u.):**
 
-| Wyckoff Site | Multiplicity | $K_{1,I}^{(2)}$ (meV/atom) | $K_{1,I}^{(1)}$ (meV/atom) | $K_{1,I}$ (meV/atom) | Site Subtotal (meV/f.u.) |
+| Wyckoff Site | Multiplicity | K<sub>1,I</sub><sup>(2)</sup> (meV/atom) | K<sub>1,I</sub><sup>(1)</sup> (meV/atom) | K<sub>1,I</sub> (meV/atom) | Site Subtotal (meV/f.u.) |
 | :--- | :---: | ---: | ---: | ---: | ---: |
 | `Y (1a)` | 1 | `+61.5523` | `-61.5117` | `+0.0406` | `+0.0406` |
 | `Co (2c)` | 2 | `+28.9513` | `-28.6895` | `+0.2618` | `+0.5236` |
 | `Co (3g)` | 3 | `+28.5467` / `+28.8939` | `-28.1841` / `-28.6366` | `+0.3627` (×1), `+0.2573` (×2) | `+0.8772` |
-| **Sum** | **6 atoms** | | | **Residual vs. $K_1^{\text{HF}}$: `5.90e-15 meV`** | **`+1.4414` meV** |
+| **Sum** | **6 atoms** | | | **Residual vs. K<sub>1</sub><sup>HF</sup>: `5.90e-15 meV`** | **`+1.4414` meV** |
 
 ---
 
-### Feature 3: Spherical Open-Core $4f$ + Rank-14 Pauli Shift + 14-Orbital Multiplet CI
+### Feature 3: Spherical Open-Core 4f + Rank-14 Pauli Shift + 14-Orbital Multiplet CI
 
-**Motivation.** Standard Kohn–Sham DFT and DFT+$U$ treat localized lanthanide $4f$ electrons as single Slater determinants of itinerant bands, producing artificial $4f$–$3d$ hybridization, uncontrolled self-interaction errors, and broken Russell–Saunders / $J$-mixing multiplet structure—failing to predict the strong uniaxial anisotropy of $\text{SmCo}_5$ or the spin-reorientation transition $T_{\text{SR}}$ of $\text{Nd}_2\text{Fe}_{14}\text{B}$.
+**Motivation.** Standard Kohn–Sham DFT and DFT+U treat localized lanthanide 4f electrons as single Slater determinants of itinerant bands, producing artificial 4f–3d hybridization, uncontrolled self-interaction errors, and broken Russell–Saunders / J-mixing multiplet structure—failing to predict the strong uniaxial anisotropy of SmCo<sub>5</sub> or the spin-reorientation transition T<sub>SR</sub> of Nd<sub>2</sub>Fe<sub>14</sub>B.
 
 **Implementation (`PW/src/qe_opencore_4f.f90` + `companion/qe_opencore_4f_ci.py`).**
-1. **Inside `pw.x` (`opencore_4f = .true.`):** For each rare-earth species with `opencore_n4f(ityp) > 0`, Quantum-VYVANSE removes the $n_{4f}$ localized $4f$ electrons from the valence count, freezes their exact spherical atomic $4f$ radial density $\rho_{4f}^{\text{sph}}(r)$ into the Hartree + XC potential in `v_of_rho`, and injects a **rank-14 Pauli orthogonalization shift projector** directly inside `h_psi`:
+1. **Inside `pw.x` (`opencore_4f = .true.`):** For each rare-earth species with `opencore_n4f(ityp) > 0`, Quantum-VYVANSE removes the n<sub>4f</sub> localized 4f electrons from the valence count, freezes their exact spherical atomic 4f radial density ρ<sub>4f</sub><sup>sph</sup>(r) into the Hartree + XC potential in `v_of_rho`, and injects a **rank-14 Pauli orthogonalization shift projector** directly inside `h_psi`:
 
-$$\hat{V}_{\text{Pauli}} = \Delta \sum_{I \in \text{RE}} \sum_{m=-3}^{3} \sum_{\sigma \in \{\uparrow, \downarrow\}} |\phi_{4f, I m \sigma}\rangle \langle \phi_{4f, I m \sigma}|, \qquad \Delta = \text{opencore\_shift\_ry}\ (\text{default } 2.5\text{ Ry}).$$
+   ```math
+   \hat{V}_{\text{Pauli}} = \Delta \sum_{I \in \text{RE}} \sum_{m=-3}^{3} \sum_{\sigma \in \{\uparrow, \downarrow\}} |\phi_{4f, I m \sigma}\rangle \langle \phi_{4f, I m \sigma}|, \qquad \Delta = \text{opencore\_shift\_ry}\ (\text{default } 2.5\text{ Ry}).
+   ```
 
-This prevents valence $5d$/$6s$/$3d$ states from collapsing into the unpopulated $4f$ shell without distorting the crystal potential. At the end of SCF, `pw.x` exports the converged effective potential $V_{\text{eff}}(\mathbf{r})$ and spin-exchange field $\mathbf{B}_{\text{xc}}(\mathbf{r})$ to `opencore_export_dir`.
-2. **Companion Multiplet CI (`companion/qe_opencore_4f_ci.py`):** Projects the exported fields onto each lanthanide site via exact **Fourier–Bessel** integrals to extract the Wybourne crystal-field parameters $B_k^q$ ($k = 2, 4, 6$) and the open-core $3d\text{–}4f$ exchange field $B_{\text{ex}}^{\text{OC}}$, then diagonalizes the **exact full 14-spin-orbital $4f^n$ multiplet CI Hamiltonian** (Slater–Condon Coulomb $F^2, F^4, F^6$ + spin-orbit $\zeta_{4f}$ + $B_k^q$ + $B_{\text{ex}}^{\text{OC}}(T)$) — `2,002` Slater determinants for $\text{Sm}^{3+}$ ($4f^5$) and `364` for $\text{Nd}^{3+}$ ($4f^3$) — across temperature $T$, combining with the DFT $3d$-sublattice $K_1^{(3d)}(T)$ to predict $K_1(T)$, $K_2(T)$, and spin-reorientation temperature $T_{\text{SR}}$.
+   This prevents valence 5d/6s/3d states from collapsing into the unpopulated 4f shell without distorting the crystal potential. At the end of SCF, `pw.x` exports the converged effective potential V<sub>eff</sub>(<b>r</b>) and spin-exchange field <b>B</b><sub>xc</sub>(<b>r</b>) to `opencore_export_dir`.
+2. **Companion Multiplet CI (`companion/qe_opencore_4f_ci.py`):** Projects the exported fields onto each lanthanide site via exact **Fourier–Bessel** integrals to extract the Wybourne crystal-field parameters B<sub>k</sub><sup>q</sup> (k = 2, 4, 6) and the open-core 3d–4f exchange field B<sub>ex</sub><sup>OC</sup>, then diagonalizes the **exact full 14-spin-orbital 4f<sup>n</sup> multiplet CI Hamiltonian** (Slater–Condon Coulomb F<sup>2</sup>, F<sup>4</sup>, F<sup>6</sup> + spin-orbit ζ<sub>4f</sub> + B<sub>k</sub><sup>q</sup> + B<sub>ex</sub><sup>OC</sup>(T)) — `2,002` Slater determinants for Sm<sup>3+</sup> (4f<sup>5</sup>) and `364` for Nd<sup>3+</sup> (4f<sup>3</sup>) — across temperature T, combining with the DFT 3d-sublattice K<sub>1</sub><sup>(3d)</sup>(T) to predict K<sub>1</sub>(T), K<sub>2</sub>(T), and spin-reorientation temperature T<sub>SR</sub>.
 
 **Usage in `pw.x` (`&SYSTEM`) + Companion CLI:**
 ```fortran
@@ -197,9 +203,9 @@ python3 companion/qe_opencore_4f_ci.py \
 ```
 
 **H100 Verification ([`results/vyvanse_feature3_smco5.json`](./results/vyvanse_feature3_smco5.json), [`results/vyvanse_feature3_nd2fe14b.json`](./results/vyvanse_feature3_nd2fe14b.json)):**
-- **$\text{SmCo}_5$ Pauli Orthogonalization Ablation:** Turning on $\Delta = 2.5\text{ Ry}$ reduces spurious valence $4f$ leakage by **197×** (`0.5164 e` at $\Delta = 0$ → `0.0026 e` at $\Delta = 2.5\text{ Ry}$).
-- **$\text{SmCo}_5$ ($\text{Sm}^{3+}$, 2,002-dim CI):** $B_{20} = -49.19\text{ meV}$, $B_{\text{ex}}^{\text{OC}} = 481.70\text{ T}$, **`300 K` $K_1 = +15.350\text{ meV/f.u.} = +28.59\text{ MJ/m}^3$** (total run including SCF + $K_1^{(3d)}$ DFPT + CI: `119.12 s`, `6,355 MiB` VRAM).
-- **68-Atom $\text{Nd}_2\text{Fe}_{14}\text{B}$ ($\text{Nd}^{3+}$, 364-dim CI):** Converged in **30 SCF iterations** (`413.78 s`, `21,713 MiB` VRAM vs. 105 iterations with standard mixing); $\text{Nd}(4f)$ $B_{20} = +40.98\text{ meV}$, $B_{\text{ex}}^{\text{OC}} = 679.43\text{ T}$; $\text{Nd}(4g)$ $B_{20} = +77.99\text{ meV}$, $B_{\text{ex}}^{\text{OC}} = 729.42\text{ T}$; low-$T$ easy-cone canting $\theta_{\text{eq}}(10\text{ K}) = 25^\circ$; spin-reorientation transition **$T_{\text{SR}} = 124.9\text{ K}$** (exp. `135 K`); **`300 K` $K_1 = +7.818\text{ meV/f.u.} = +5.30\text{ MJ/m}^3$** (exp. `4.9 MJ/m³`).
+- **SmCo<sub>5</sub> Pauli Orthogonalization Ablation:** Turning on Δ = 2.5 Ry reduces spurious valence 4f leakage by **197×** (`0.5164 e` at Δ = 0 → `0.0026 e` at Δ = 2.5 Ry).
+- **SmCo<sub>5</sub> (Sm<sup>3+</sup>, 2,002-dim CI):** B<sub>20</sub> = −49.19 meV, B<sub>ex</sub><sup>OC</sup> = 481.70 T, **`300 K` K<sub>1</sub> = +15.350 meV/f.u. = +28.59 MJ/m<sup>3</sup>** (total run including SCF + K<sub>1</sub><sup>(3d)</sup> DFPT + CI: `119.12 s`, `6,355 MiB` VRAM).
+- **68-Atom Nd<sub>2</sub>Fe<sub>14</sub>B (Nd<sup>3+</sup>, 364-dim CI):** Converged in **30 SCF iterations** (`413.78 s`, `21,713 MiB` VRAM vs. 105 iterations with standard mixing); Nd(4f) B<sub>20</sub> = +40.98 meV, B<sub>ex</sub><sup>OC</sup> = 679.43 T; Nd(4g) B<sub>20</sub> = +77.99 meV, B<sub>ex</sub><sup>OC</sup> = 729.42 T; low-T easy-cone canting θ<sub>eq</sub>(10 K) = 25°; spin-reorientation transition **T<sub>SR</sub> = 124.9 K** (exp. `135 K`); **`300 K` K<sub>1</sub> = +7.818 meV/f.u. = +5.30 MJ/m<sup>3</sup>** (exp. `4.9 MJ/m³`).
 
 ---
 
@@ -208,11 +214,11 @@ python3 companion/qe_opencore_4f_ci.py \
 Quantum-VYVANSE combines two complementary acceleration layers:
 
 1. **Core `pw.x` SCF + Noncollinear EXX + Magnetic DFPT Engine (Quantum-VYVANSE original):**
-   - **1D phase-tiled separable nonlocal projectors** (`QE_GPU_TILED_VKB`): eliminates materializing the huge $O(N_{\text{pw}} N_{\text{kb}})$ `vkb` matrix on large supercells (`−234 MiB` net peak VRAM on `fe64_soc`) while fusing `calbec`/`add_vuspsi` into high-occupancy GPU tiles.
+   - **1D phase-tiled separable nonlocal projectors** (`QE_GPU_TILED_VKB`): eliminates materializing the huge O(N<sub>pw</sub> N<sub>kb</sub>) `vkb` matrix on large supercells (`−234 MiB` net peak VRAM on `fe64_soc`) while fusing `calbec`/`add_vuspsi` into high-occupancy GPU tiles.
    - **Ozaki-II CRT INT8 Tensor Core FP64-emulated GEMMs** (`QE_GPU_OZAKI`): accelerates tall-skinny `cegterg` / subspace projection GEMMs on Hopper/Ampere Tensor Cores while retaining exact FP64 convergence.
-   - **Adaptive Collinear-to-SOC & Coarse-$k$ Multigrid Continuation** (`QE_GPU_COL_PRED`, `QE_GPU_MG_SCF`): converges charge and collinear spin rapidly before lifting directly to exact fine-grid noncollinear+SOC polish to the user's exact `conv_thr`.
-   - **Barat–Levitt–Torrent (2026) Stoner–LDOS GPU Charge/Spin Mixer** (`QE_GPU_STONER_MIX`, `QE_GPU_MIX`): accumulates the spin-projected LDOS inside `sum_band` with zero extra FFTs to precondition soft magnetic modes, cutting SCF iterations by 2–3× on hard magnetic cells (`fe64_soc` 45 → 15 iters, `yfe11ti_4` 48 → 20 iters, `Nd₂Fe₁₄B` 105 → 30 iters).
-   - **Fused GPU Real-Space $V_{\text{NL}}$ Early Pass** (`QE_GPU_REALSPACE_VNL`), **Batched `vloc_psi` + Multi-Stream $k$-Point Concurrency** (`QE_GPU_KSTREAMS`), **Device-Resident `evc` Cache** (`QE_GPU_EVC_CACHE`), and **Mixed-Precision Early Davidson + Locking** (`QE_GPU_SAFE_MIXED`, `QE_GPU_DAV_LOCK`) — all automatically latching to exact FP64 reciprocal-space evaluation for the final polish iterations.
+   - **Adaptive Collinear-to-SOC & Coarse-k Multigrid Continuation** (`QE_GPU_COL_PRED`, `QE_GPU_MG_SCF`): converges charge and collinear spin rapidly before lifting directly to exact fine-grid noncollinear+SOC polish to the user's exact `conv_thr`.
+   - **Barat–Levitt–Torrent (2026) Stoner–LDOS GPU Charge/Spin Mixer** (`QE_GPU_STONER_MIX`, `QE_GPU_MIX`): accumulates the spin-projected LDOS inside `sum_band` with zero extra FFTs to precondition soft magnetic modes, cutting SCF iterations by 2–3× on hard magnetic cells (`fe64_soc` 45 → 15 iters, `yfe11ti_4` 48 → 20 iters, Nd<sub>2</sub>Fe<sub>14</sub>B 105 → 30 iters).
+   - **Fused GPU Real-Space V<sub>NL</sub> Early Pass** (`QE_GPU_REALSPACE_VNL`), **Batched `vloc_psi` + Multi-Stream k-Point Concurrency** (`QE_GPU_KSTREAMS`), **Device-Resident `evc` Cache** (`QE_GPU_EVC_CACHE`), and **Mixed-Precision Early Davidson + Locking** (`QE_GPU_SAFE_MIXED`, `QE_GPU_DAV_LOCK`) — all automatically latching to exact FP64 reciprocal-space evaluation for the final polish iterations.
    - **Noncollinear+SOC GPU `EXX` (`PW/src/exx_bp.f90`):** Device-resident spinor `exxinit` and L2-blocked batched spinor `vexx_fast_main_nc_{dp,sp}` supporting `domag = .true.` and `QE_EXX_SP=0/1`.
 2. **GPU `ph.x` DFPT & Collinear Hybrid `EXX` Engine (from Discovered Materials' `dm_qe`):**
    - Full device-resident phonon DFPT (`PHonon/PH/*_dev.f90`, `beta_cache.f90`), batched collinear GPU `exxinit` / `vexx_bp_k_gpu_fast` (with USPP/PAW EXX augmentation, forces, and stress), and small-subspace host-LAPACK fallback in `LAXlib/cdiaghg.f90`.
@@ -221,19 +227,19 @@ All Quantum-VYVANSE optimizations are enabled safely by default and individually
 
 | Environment Variable | Default | Description |
 | :--- | :---: | :--- |
-| `QE_GPU_COL_PRED` | `1` | Collinear-to-SOC continuation predictor for low-$k$ magnetic supercells (`0` disables) |
-| `QE_GPU_MG_SCF` | `1` | Coarse-$k$ multigrid SCF continuation (`0` disables) |
+| `QE_GPU_COL_PRED` | `1` | Collinear-to-SOC continuation predictor for low-k magnetic supercells (`0` disables) |
+| `QE_GPU_MG_SCF` | `1` | Coarse-k multigrid SCF continuation (`0` disables) |
 | `QE_GPU_STONER_MIX` | `1` | Barat–Levitt–Torrent Stoner–LDOS magnetic SCF preconditioner (`0` disables) |
 | `QE_GPU_OZAKI` | `1` | Ozaki-II INT8 Tensor Core FP64-emulated tall-skinny GEMMs (`0` uses cuBLAS FP64) |
 | `QE_GPU_TILED_VKB` | `1` | 1D phase-tiled separable nonlocal projectors (`0` uses standard `vkb`) |
-| `QE_GPU_REALSPACE_VNL` | `1` | Early-SCF GPU real-space $V_{\text{NL}}$ pass with automatic exact reciprocal-space polish |
+| `QE_GPU_REALSPACE_VNL` | `1` | Early-SCF GPU real-space V<sub>NL</sub> pass with automatic exact reciprocal-space polish |
 | `QE_GPU_SAFE_MIXED` | `1` | Early-SCF mixed-precision Davidson with automatic exact FP64 latch |
-| `QE_GPU_KSTREAMS` | `auto` | Multi-stream $k$-point worker concurrency (`0` disables) |
+| `QE_GPU_KSTREAMS` | `auto` | Multi-stream k-point worker concurrency (`0` disables) |
 | `QE_GPU_EVC_CACHE` | `1` | Device-resident `evc` cache across SCF iterations (auto-flushed on `disk_io` / `EXX`) |
 | `QE_EXX_NC_FAST` | `1` | GPU-resident noncollinear+SOC `exxinit` & batched spinor `vexx` (`0` uses stock path) |
 | `QE_EXX_FAST` | `1` | GPU-resident collinear batched `vexx` (`dm_qe` engine; `0` uses stock path) |
 | `QE_EXX_SP` | `0` | Single-precision pair FFTs in `vexx` (`0` = exact FP64, `1` = SP pair FFTs) |
-| `QE_GPU_K1_STONER` | `1` | Transverse Stoner–LDOS right preconditioner inside $K_1$ DFPT FGMRES |
+| `QE_GPU_K1_STONER` | `1` | Transverse Stoner–LDOS right preconditioner inside K<sub>1</sub> DFPT FGMRES |
 
 ---
 
@@ -330,6 +336,6 @@ Quantum-VYVANSE is released under the **GNU General Public License v2.0 or later
   - P. Giannozzi *et al.*, *J. Phys.: Condens. Matter* **21**, 395502 (2009).
   - P. Giannozzi *et al.*, *J. Phys.: Condens. Matter* **29**, 465901 (2017).
   - P. Giannozzi *et al.*, *J. Chem. Phys.* **152**, 154105 (2020).
-- **Discovered Materials — `dm_qe`** (<https://github.com/discovered-materials/dm_qe>, commit `459623780`, [technical blog](https://discoveredmaterials.com/research/accelerating-quantum-espresso/), `GPL-2.0-or-later`): Copyright (C) Discovered Materials and Quantum ESPRESSO contributors. Quantum-VYVANSE's unified build directly builds upon `dm_qe`'s GPU-resident `ph.x` DFPT engine, batched collinear hybrid `EXX` engine (`exx_bp.f90`), and small-$n$ host-LAPACK `cdiaghg` fallback, and extends its `exx_bp.f90` architecture to full noncollinear + spin-orbit coupling (`noncolin`, `lspinorb`, `domag`).
+- **Discovered Materials — `dm_qe`** (<https://github.com/discovered-materials/dm_qe>, commit `459623780`, [technical blog](https://discoveredmaterials.com/research/accelerating-quantum-espresso/), `GPL-2.0-or-later`): Copyright (C) Discovered Materials and Quantum ESPRESSO contributors. Quantum-VYVANSE's unified build directly builds upon `dm_qe`'s GPU-resident `ph.x` DFPT engine, batched collinear hybrid `EXX` engine (`exx_bp.f90`), and small-n host-LAPACK `cdiaghg` fallback, and extends its `exx_bp.f90` architecture to full noncollinear + spin-orbit coupling (`noncolin`, `lspinorb`, `domag`).
 - **Pseudopotentials (`pseudos/*.upf`):** ONCVPSP (D. R. Hamann, *Phys. Rev. B* **88**, 085117 (2013)) and PseudoDojo (M. J. van Setten *et al.*, *Comput. Phys. Commun.* **226**, 39 (2018)).
 - **Algorithmic references:** Barat–Levitt–Torrent (2026) Stoner–LDOS magnetic SCF preconditioning (`arXiv:2606.26693`); Ozaki-II CRT INT8 Tensor Core FP64-emulated GEMMs; smooth multicollinear XC functionals (Scalmani & Frisch, *J. Chem. Theory Comput.* **8**, 2193 (2012); Bulik *et al.*, *Phys. Rev. B* **87**, 035117 (2013)).
