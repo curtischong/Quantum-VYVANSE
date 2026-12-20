@@ -58,7 +58,11 @@ if [[ -z "$NVHPC" || ! -d "$NVHPC" ]]; then
 fi
 CUDADIR="${CUDADIR:-$(ls -d "$NVHPC"/cuda/12.* 2>/dev/null | sort -V | tail -1 || ls -d "$NVHPC"/cuda/1* 2>/dev/null | sort -V | tail -1)}"
 CUDA_RT="$(basename "$CUDADIR")"
-OMPI_BIN="$(dirname "$(find "$NVHPC/comm_libs" -name mpirun \( -type f -o -type l \) 2>/dev/null | head -1)")"
+if [[ -d "$NVHPC/comm_libs/mpi/bin" ]]; then
+  OMPI_BIN="$NVHPC/comm_libs/mpi/bin"
+else
+  OMPI_BIN="$(dirname "$(find "$NVHPC/comm_libs" -name mpirun -not -path '*/.bin/*' \( -type f -o -type l \) 2>/dev/null | head -1)")"
+fi
 
 export PATH="$NVHPC/compilers/bin:$OMPI_BIN:$CUDADIR/bin:$PATH"
 export LD_LIBRARY_PATH="$NVHPC/compilers/lib:$NVHPC/math_libs/lib64:$CUDADIR/lib64:${LD_LIBRARY_PATH:-}"
@@ -108,24 +112,32 @@ if [[ "$CUDA_CC" != "90" ]]; then
 fi
 
 echo "=== [4/5] Configuring with NVHPC CUDA Fortran / OpenACC ==="
+FC=nvfortran F90=nvfortran CC=nvc CXX=nvc++ MPIF90=mpif90 \
 ./configure \
   --with-cuda="$CUDADIR" \
   --with-cuda-runtime="$CUDA_RT" \
   --with-cuda-cc="$CUDA_CC" \
   --enable-openmp
 
-# Ensure C++ stdlib links for CUDA C++ kernels and UtilXlib modules are visible
-python3 - "$PREFIX" <<'PYEOF'
+# Ensure C++ stdlib, NVHPC BLAS/LAPACK, and UtilXlib modules are configured cleanly
+python3 - "$PREFIX" "$NVHPC" <<'PYEOF'
 import pathlib, re, sys
 
 root = pathlib.Path(sys.argv[1])
+nvhpc = sys.argv[2]
 mi = root / "make.inc"
 txt = mi.read_text()
 
 if "-lstdc++" not in txt:
-    txt = re.sub(r"^(LIBS\s*=.*)$", r"\1 -lstdc++", txt, count=1, flags=re.M)
+    if re.search(r"^LD_LIBS\s*=", txt, flags=re.M):
+        txt = re.sub(r"^(LD_LIBS\s*=.*)$", r"\1 -lstdc++", txt, count=1, flags=re.M)
+    else:
+        txt = re.sub(r"^(LIBS\s*=.*)$", r"\1 -lstdc++", txt, count=1, flags=re.M)
 if "-I$(TOPDIR)/UtilXlib" not in txt:
     txt = re.sub(r"^(IFLAGS\s*=.*)$", r"\1 -I$(TOPDIR)/UtilXlib", txt, count=1, flags=re.M)
+nv_lib = f"{nvhpc}/compilers/lib"
+txt = re.sub(r"^BLAS_LIBS\s*=.*$", f"BLAS_LIBS      = -L{nv_lib} -lblas", txt, count=1, flags=re.M)
+txt = re.sub(r"^LAPACK_LIBS\s*=.*$", f"LAPACK_LIBS    = -L{nv_lib} -llapack -lblas", txt, count=1, flags=re.M)
 mi.write_text(txt)
 
 # Strip any unexpanded @...@ placeholders in make.depend files (seen in some QE trees)
@@ -139,9 +151,11 @@ PYEOF
 
 echo "=== [5/5] Compiling UtilXlib, QE libraries, pw.x, pp.x, and ph.x ==="
 make -C UtilXlib -j"$JOBS"
-make -j"$JOBS" libs
+make -j"$JOBS" mods
 make -C PW/src qe_gpu_wrappers.o qe_opencore_4f.o qe_k1_dfpt.o
-make -j"$JOBS" pw pp ph
+make -j"$JOBS" pw
+make -j"$JOBS" ph
+make -j"$JOBS" pp
 
 echo "=== Build complete! ==="
 ls -lh "$PREFIX/bin/pw.x" "$PREFIX/bin/pp.x" "$PREFIX/bin/ph.x"

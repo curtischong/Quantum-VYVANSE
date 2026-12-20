@@ -7406,10 +7406,10 @@ index d127e159d..86c7e0041 100644
 +	nvcc -O3 -arch=sm_90 -std=c++14 -Xcompiler -fPIC -c $< -o $@
 diff --git a/UtilXlib/qe_gpu_accel.cu b/UtilXlib/qe_gpu_accel.cu
 new file mode 100644
-index 000000000..3fbd41db9
+index 000000000..1ef0af25d
 --- /dev/null
 +++ b/UtilXlib/qe_gpu_accel.cu
-@@ -0,0 +1,12528 @@
+@@ -0,0 +1,12574 @@
 +// High-Throughput & Low-VRAM CUDA Accelerator Library for Quantum ESPRESSO 7.6 GPU (Wave 4)
 +//
 +// Targets ALL primary measured GPU bottlenecks on NVIDIA H100 (sm_90):
@@ -7508,12 +7508,36 @@ index 000000000..3fbd41db9
 +    }
 +}
 +
++static int get_multi_slots() {
++    static int slots = -1;
++    if (slots < 0) {
++        const char* env = getenv("QE_GPU_MULTI_SLOTS");
++        slots = env ? std::max(1, atoi(env)) : 1;
++    }
++    return slots;
++}
++
++static long get_vram_budget_mb() {
++    static long budget = -2;
++    if (budget == -2) {
++        const char* env = getenv("QE_GPU_VRAM_BUDGET_MB");
++        budget = env ? std::max(0L, atol(env)) : 0L;
++    }
++    return budget;
++}
++
++static void sync_main_streams() {
++    cudaStreamSynchronize(0);
++    if (g_stream_vloc) cudaStreamSynchronize(g_stream_vloc);
++    if (g_stream_vnl) cudaStreamSynchronize(g_stream_vnl);
++}
++
 +struct GrowBuf {
 +    void* ptr = nullptr;
 +    size_t cap = 0;
 +    void* ensure(size_t bytes) {
 +        if (bytes > cap) {
-+            if (ptr) { cudaDeviceSynchronize(); cudaFree(ptr); ptr = nullptr; cap = 0; }
++            if (ptr) { sync_main_streams(); cudaFree(ptr); ptr = nullptr; cap = 0; }
 +            size_t alloc_sz = std::max(bytes, (size_t)4096);
 +            QE_CUDA_CHECK(cudaMalloc(&ptr, alloc_sz));
 +            cap = alloc_sz;
@@ -7521,7 +7545,7 @@ index 000000000..3fbd41db9
 +        return ptr;
 +    }
 +    void release() {
-+        if (ptr) { cudaDeviceSynchronize(); cudaFree(ptr); ptr = nullptr; cap = 0; }
++        if (ptr) { sync_main_streams(); cudaFree(ptr); ptr = nullptr; cap = 0; }
 +    }
 +};
 +
@@ -7530,7 +7554,7 @@ index 000000000..3fbd41db9
 +    size_t cap = 0;
 +    void* ensure(size_t bytes) {
 +        if (bytes > cap) {
-+            if (ptr) { cudaDeviceSynchronize(); cudaFreeHost(ptr); ptr = nullptr; cap = 0; }
++            if (ptr) { sync_main_streams(); cudaFreeHost(ptr); ptr = nullptr; cap = 0; }
 +            size_t alloc_sz = std::max(bytes, (size_t)4096);
 +            QE_CUDA_CHECK(cudaMallocHost(&ptr, alloc_sz));
 +            cap = alloc_sz;
@@ -7538,7 +7562,7 @@ index 000000000..3fbd41db9
 +        return ptr;
 +    }
 +    void release() {
-+        if (ptr) { cudaDeviceSynchronize(); cudaFreeHost(ptr); ptr = nullptr; cap = 0; }
++        if (ptr) { sync_main_streams(); cudaFreeHost(ptr); ptr = nullptr; cap = 0; }
 +    }
 +};
 +
@@ -7551,7 +7575,7 @@ index 000000000..3fbd41db9
 +        int s = rr;
 +        rr = (rr + 1) % NSLOTS;
 +        if (bytes > caps[s]) {
-+            if (slots[s]) { cudaDeviceSynchronize(); cudaFreeHost(slots[s]); slots[s] = nullptr; caps[s] = 0; }
++            if (slots[s]) { sync_main_streams(); cudaFreeHost(slots[s]); slots[s] = nullptr; caps[s] = 0; }
 +            size_t alloc_sz = std::max(bytes, (size_t)4096);
 +            QE_CUDA_CHECK(cudaMallocHost(&slots[s], alloc_sz));
 +            caps[s] = alloc_sz;
@@ -7559,7 +7583,7 @@ index 000000000..3fbd41db9
 +        return slots[s];
 +    }
 +    void release() {
-+        cudaDeviceSynchronize();
++        sync_main_streams();
 +        for (int s = 0; s < NSLOTS; ++s) {
 +            if (slots[s]) { cudaFreeHost(slots[s]); slots[s] = nullptr; caps[s] = 0; }
 +        }
@@ -7764,6 +7788,12 @@ index 000000000..3fbd41db9
 +        env_mb = env ? atol(env) : -1;
 +    }
 +    long mb = (env_mb > 0) ? env_mb : 48;
++    if (env_mb <= 0) {
++        int slots = get_multi_slots();
++        long budget = get_vram_budget_mb();
++        if (slots >= 8 || (budget > 0 && budget < 6000)) mb = 24;
++        else if (slots >= 4) mb = 32;
++    }
 +    if (mb < 16) mb = 16;
 +    if (mb > 1024) mb = 1024;
 +    return (size_t)mb * 1024ULL * 1024ULL;
@@ -10377,7 +10407,19 @@ index 000000000..3fbd41db9
 +        release();
 +        const char* env_vram = getenv(vram_env);
 +        const char* env_legacy = (strcmp(vram_env, "QE_GPU_EVC_VRAM_MB") == 0) ? getenv("QE_GPU_EVC_CACHE_MB") : nullptr;
-+        long vram_cap_mb = env_vram ? atol(env_vram) : (env_legacy ? atol(env_legacy) : default_vram_mb);
++        long scaled_default_mb = default_vram_mb;
++        if (!env_vram && !env_legacy) {
++            int slots = get_multi_slots();
++            long budget = get_vram_budget_mb();
++            if (budget > 0) {
++                bool is_evc = (strcmp(vram_env, "QE_GPU_EVC_VRAM_MB") == 0);
++                long pct_cap = is_evc ? std::max(256L, budget * 35L / 100L) : std::max(128L, budget * 12L / 100L);
++                scaled_default_mb = std::min(default_vram_mb, pct_cap);
++            } else if (slots > 1) {
++                scaled_default_mb = std::max(256L, default_vram_mb / std::max(1, slots / 2));
++            }
++        }
++        long vram_cap_mb = env_vram ? atol(env_vram) : (env_legacy ? atol(env_legacy) : scaled_default_mb);
 +        const char* env_host = getenv("QE_GPU_EVC_HOST_MB");
 +        long host_cap_mb = env_host ? atol(env_host) : default_host_mb;
 +        if (nks_in <= 1 || (vram_cap_mb <= 0 && host_cap_mb <= 0)) {
@@ -10414,7 +10456,7 @@ index 000000000..3fbd41db9
 +
 +    void release() {
 +        if (ptr) {
-+            cudaDeviceSynchronize();
++            sync_main_streams();
 +            if (is_host_pinned) cudaFreeHost(ptr);
 +            else cudaFree(ptr);
 +            ptr = nullptr;
@@ -12533,10 +12575,14 @@ index 000000000..3fbd41db9
 +    size_t tile_bytes;
 +    if (cached_tile_mb > 0) {
 +        tile_bytes = (size_t)std::max(cached_tile_mb, 4L) * 1024ULL * 1024ULL;
-+    } else if (full_vkb_bytes > 1024ULL * 1024ULL * 1024ULL) {
-+        tile_bytes = 512ULL * 1024ULL * 1024ULL;
 +    } else {
-+        tile_bytes = 256ULL * 1024ULL * 1024ULL;
++        int slots = get_multi_slots();
++        long budget = get_vram_budget_mb();
++        long def_mb = (full_vkb_bytes > 1024ULL * 1024ULL * 1024ULL) ? 512L : 256L;
++        if (slots >= 4 || (budget > 0 && budget < 12000)) {
++            def_mb = std::max(64L, def_mb / std::max(2, slots / 2));
++        }
++        tile_bytes = (size_t)def_mb * 1024ULL * 1024ULL;
 +    }
 +    int max_tile_cols = (int)(tile_bytes / std::max(row_len_p * elem_bytes_p, (size_t)1));
 +    if (max_tile_cols < nhm) max_tile_cols = nhm;
@@ -19940,10 +19986,10 @@ index 000000000..3fbd41db9
 +}  // extern "C"
 diff --git a/UtilXlib/qe_gpu_accel_mod.f90 b/UtilXlib/qe_gpu_accel_mod.f90
 new file mode 100644
-index 000000000..0ca05a4fa
+index 000000000..0c95b55bb
 --- /dev/null
 +++ b/UtilXlib/qe_gpu_accel_mod.f90
-@@ -0,0 +1,1241 @@
+@@ -0,0 +1,1266 @@
 +! Copyright (C) 2026 Quantum ESPRESSO GPU Acceleration & Magnetic DFPT Extensions (Wave 4)
 +!
 +! Fortran ISO_C_BINDING interface module + runtime toggles + persistent GPU pools
@@ -20027,6 +20073,8 @@ index 000000000..0ca05a4fa
 +  LOGICAL :: qe_accel_ozaki         = .TRUE.  ! QE_GPU_OZAKI (default 1: Ozaki-II INT8 CRT + 1-pass 2-split FP16 Tensor Core GEMMs!)
 +  LOGICAL :: qe_accel_k1_precond    = .TRUE.  ! QE_GPU_K1_PRECOND (default 1: Coarse-k Stoner inner-GMRES right preconditioner in K1 DFPT!)
 +  INTEGER :: qe_accel_kstreams      = -1      ! QE_GPU_KSTREAMS (-1=auto 4..6 concurrent k-point streams on -np 1, 0/1=off)
++  INTEGER :: qe_accel_multi_slots   = 1       ! QE_GPU_MULTI_SLOTS (concurrent systems sharing this GPU; >1 activates shared-GPU tuning)
++  INTEGER :: qe_accel_vram_budget_mb = 0      ! QE_GPU_VRAM_BUDGET_MB (0=auto; per-system VRAM cap in MiB for multi-system packing)
 +
 +  ! Nested Multigrid Continuation SCF state (QE_GPU_MG_SCF=1)
 +  LOGICAL :: qe_accel_mg_scf      = .TRUE.  ! QE_GPU_MG_SCF (default 1: coarse-to-fine continuation SCF!)
@@ -21063,6 +21111,29 @@ index 000000000..0ca05a4fa
 +    IF (stat == 0 .AND. LEN_TRIM(val) > 0) THEN
 +       READ(val, *, IOSTAT=stat) ival
 +       IF (stat == 0) qe_accel_kstreams = ival
++    END IF
++
++    CALL GET_ENVIRONMENT_VARIABLE("QE_GPU_MULTI_SLOTS", val, STATUS=stat)
++    IF (stat == 0 .AND. LEN_TRIM(val) > 0) THEN
++       READ(val, *, IOSTAT=stat) ival
++       IF (stat == 0 .AND. ival >= 1) qe_accel_multi_slots = ival
++    END IF
++
++    CALL GET_ENVIRONMENT_VARIABLE("QE_GPU_VRAM_BUDGET_MB", val, STATUS=stat)
++    IF (stat == 0 .AND. LEN_TRIM(val) > 0) THEN
++       READ(val, *, IOSTAT=stat) ival
++       IF (stat == 0 .AND. ival >= 0) qe_accel_vram_budget_mb = ival
++    END IF
++
++    ! Adaptive shared-GPU k-stream capping when multiple systems share one GPU via MPS
++    IF (qe_accel_kstreams == -1 .AND. qe_accel_multi_slots > 1) THEN
++       IF (qe_accel_vram_budget_mb > 0 .AND. qe_accel_vram_budget_mb < 6000) THEN
++          qe_accel_kstreams = 1
++       ELSE IF (qe_accel_multi_slots >= 4) THEN
++          qe_accel_kstreams = 2
++       ELSE
++          qe_accel_kstreams = 3
++       END IF
 +    END IF
 +
 +    CALL GET_ENVIRONMENT_VARIABLE("QE_GPU_COL_PRED", val, STATUS=stat)

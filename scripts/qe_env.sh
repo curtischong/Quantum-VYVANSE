@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 NV=$(ls -d /opt/nvidia/hpc_sdk/Linux_x86_64/2* | sort -V | tail -1)
 CUDADIR=$(ls -d "$NV"/cuda/12.* 2>/dev/null | sort -V | tail -1)
-OMPI_BIN=$(dirname "$(find "$NV/comm_libs" -name mpirun -type f -o -name mpirun -type l 2>/dev/null | head -1)")
+if [[ -d "$NV/comm_libs/mpi/bin" ]]; then
+  OMPI_BIN="$NV/comm_libs/mpi/bin"
+else
+  OMPI_BIN=$(dirname "$(find "$NV/comm_libs" -name mpirun -not -path '*/.bin/*' \( -type f -o -type l \) 2>/dev/null | head -1)")
+fi
 export NVHPC="$NV"
 export CUDADIR
 export PATH="$NV/compilers/bin:$OMPI_BIN:$CUDADIR/bin:$PATH"
