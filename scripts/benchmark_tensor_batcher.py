@@ -15,6 +15,7 @@ Saves JSON report to results/vyvanse_tensor_batched.json.
 from __future__ import annotations
 
 import json
+import math
 import random
 import re
 import subprocess
@@ -230,9 +231,10 @@ def summarize_run(label: str, s: BatchSummary, extra: dict | None = None) -> dic
     }
     if extra:
         rec.update(extra)
+    sp_str = f"  speedup={rec['speedup_vs_seq']:6.1f}x" if "speedup_vs_seq" in rec else ""
     print(
         f"  {label:<40s}  wall={rec['wall_s']:7.3f}s  "
-        f"tput={rec['throughput_sys_per_s']:7.2f} sys/s  "
+        f"tput={rec['throughput_sys_per_s']:7.2f} sys/s{sp_str}  "
         f"B={rec['batch_width_total']:>3d}  "
         f"util={rec['mean_gpu_util_pct']:4.1f}% (pk {rec['peak_gpu_util_pct']:3d}%)  "
         f"VRAM={rec['peak_vram_per_gpu_mb']:>6d} MiB  ok={rec['n_succeeded']}/{rec['n_systems']}",
@@ -432,6 +434,35 @@ def main() -> None:
                     summarize_run(f"{len(all_gpu_ids)}x H200 MultiGPUTensorPool (48 modes)", s_ph_4g, {"speedup_vs_seq": round(seq_ph_est / s_ph_4g.total_wall_s, 1)}),
                 ],
             }
+
+    # Compute geometric mean speedups across all benchmarks
+    sp_1g: list[float] = []
+    sp_mg: list[float] = []
+    for bdata in report["benchmarks"].values():
+        seq_s = bdata.get("seq_pw_est_wall_s") or bdata.get("seq_ph_est_wall_s")
+        runs = bdata.get("runs", [])
+        if seq_s and len(runs) >= 1 and runs[0]["wall_s"] > 0:
+            sp_1g.append(seq_s / runs[0]["wall_s"])
+        if seq_s and len(runs) >= 2 and runs[1]["wall_s"] > 0:
+            sp_mg.append(seq_s / runs[1]["wall_s"])
+
+    def _geomean(vals: list[float]) -> float:
+        return math.exp(sum(math.log(v) for v in vals) / len(vals)) if vals else 0.0
+
+    gm_1g = _geomean(sp_1g)
+    gm_mg = _geomean(sp_mg)
+    report["summary"] = {
+        "n_benchmarks": len(report["benchmarks"]),
+        "n_gpus": len(all_gpu_ids),
+        "geomean_speedup_1gpu": round(gm_1g, 2),
+        "geomean_speedup_multi_gpu": round(gm_mg, 2),
+    }
+    print(
+        f"\n=== Geometric Mean Speedup vs Sequential QE ({len(sp_1g)} benchmarks) ===\n"
+        f"  1x GPU TensorBatchedDFT:        {gm_1g:6.2f}x\n"
+        f"  {len(all_gpu_ids)}x GPU MultiGPUTensorPool:      {gm_mg:6.2f}x",
+        flush=True,
+    )
 
     out_path = REPO_ROOT / "results" / "vyvanse_tensor_batched.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
