@@ -81,8 +81,6 @@ MODULE qe_gpu_accel_mod
   LOGICAL :: qe_accel_ozaki         = .TRUE.  ! QE_GPU_OZAKI (default 1: Ozaki-II INT8 CRT + 1-pass 2-split FP16 Tensor Core GEMMs!)
   LOGICAL :: qe_accel_k1_precond    = .TRUE.  ! QE_GPU_K1_PRECOND (default 1: Coarse-k Stoner inner-GMRES right preconditioner in K1 DFPT!)
   INTEGER :: qe_accel_kstreams      = -1      ! QE_GPU_KSTREAMS (-1=auto 4..6 concurrent k-point streams on -np 1, 0/1=off)
-  INTEGER :: qe_accel_multi_slots   = 1       ! QE_GPU_MULTI_SLOTS (concurrent systems sharing this GPU; >1 activates shared-GPU tuning)
-  INTEGER :: qe_accel_vram_budget_mb = 0      ! QE_GPU_VRAM_BUDGET_MB (0=auto; per-system VRAM cap in MiB for multi-system packing)
 
   ! Nested Multigrid Continuation SCF state (QE_GPU_MG_SCF=1)
   LOGICAL :: qe_accel_mg_scf      = .TRUE.  ! QE_GPU_MG_SCF (default 1: coarse-to-fine continuation SCF!)
@@ -1119,27 +1117,6 @@ CONTAINS
     IF (stat == 0 .AND. LEN_TRIM(val) > 0) THEN
        READ(val, *, IOSTAT=stat) ival
        IF (stat == 0) qe_accel_kstreams = ival
-    END IF
-
-    CALL GET_ENVIRONMENT_VARIABLE("QE_GPU_MULTI_SLOTS", val, STATUS=stat)
-    IF (stat == 0 .AND. LEN_TRIM(val) > 0) THEN
-       READ(val, *, IOSTAT=stat) ival
-       IF (stat == 0 .AND. ival >= 1) qe_accel_multi_slots = ival
-    END IF
-
-    CALL GET_ENVIRONMENT_VARIABLE("QE_GPU_VRAM_BUDGET_MB", val, STATUS=stat)
-    IF (stat == 0 .AND. LEN_TRIM(val) > 0) THEN
-       READ(val, *, IOSTAT=stat) ival
-       IF (stat == 0 .AND. ival >= 0) qe_accel_vram_budget_mb = ival
-    END IF
-
-    ! Adaptive shared-GPU k-stream capping when multiple systems share one GPU via MPS
-    IF (qe_accel_kstreams == -1 .AND. qe_accel_multi_slots > 1) THEN
-       IF (qe_accel_multi_slots >= 4 .OR. (qe_accel_vram_budget_mb > 0 .AND. qe_accel_vram_budget_mb < 8000)) THEN
-          qe_accel_kstreams = 1
-       ELSE
-          qe_accel_kstreams = 2
-       END IF
     END IF
 
     CALL GET_ENVIRONMENT_VARIABLE("QE_GPU_COL_PRED", val, STATUS=stat)

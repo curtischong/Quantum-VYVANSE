@@ -96,47 +96,12 @@ static void ensure_handles() {
     }
 }
 
-static int get_multi_slots() {
-    static int slots = -1;
-    if (slots < 0) {
-        const char* env = getenv("QE_GPU_MULTI_SLOTS");
-        slots = env ? std::max(1, atoi(env)) : 1;
-    }
-    return slots;
-}
-
-static long get_vram_budget_mb() {
-    static long budget = -2;
-    if (budget == -2) {
-        const char* env = getenv("QE_GPU_VRAM_BUDGET_MB");
-        budget = env ? std::max(0L, atol(env)) : 0L;
-    }
-    return budget;
-}
-
-static void sync_main_streams() {
-    cudaStreamSynchronize(0);
-    if (g_stream_vloc) cudaStreamSynchronize(g_stream_vloc);
-    if (g_stream_vnl) cudaStreamSynchronize(g_stream_vnl);
-}
-
-__attribute__((constructor))
-static void qe_accel_configure_cuda_schedule() {
-    const char* slots_env = getenv("QE_GPU_MULTI_SLOTS");
-    const char* sched_env = getenv("QE_GPU_CUDA_YIELD");
-    int slots = slots_env ? atoi(slots_env) : 1;
-    int yield_flag = sched_env ? atoi(sched_env) : (slots > 1 ? 1 : 0);
-    if (yield_flag != 0) {
-        (void)cudaSetDeviceFlags(cudaDeviceScheduleYield);
-    }
-}
-
 struct GrowBuf {
     void* ptr = nullptr;
     size_t cap = 0;
     void* ensure(size_t bytes) {
         if (bytes > cap) {
-            if (ptr) { sync_main_streams(); cudaFree(ptr); ptr = nullptr; cap = 0; }
+            if (ptr) { cudaDeviceSynchronize(); cudaFree(ptr); ptr = nullptr; cap = 0; }
             size_t alloc_sz = std::max(bytes, (size_t)4096);
             QE_CUDA_CHECK(cudaMalloc(&ptr, alloc_sz));
             cap = alloc_sz;
@@ -144,7 +109,7 @@ struct GrowBuf {
         return ptr;
     }
     void release() {
-        if (ptr) { sync_main_streams(); cudaFree(ptr); ptr = nullptr; cap = 0; }
+        if (ptr) { cudaDeviceSynchronize(); cudaFree(ptr); ptr = nullptr; cap = 0; }
     }
 };
 
@@ -153,7 +118,7 @@ struct PinnedBuf {
     size_t cap = 0;
     void* ensure(size_t bytes) {
         if (bytes > cap) {
-            if (ptr) { sync_main_streams(); cudaFreeHost(ptr); ptr = nullptr; cap = 0; }
+            if (ptr) { cudaDeviceSynchronize(); cudaFreeHost(ptr); ptr = nullptr; cap = 0; }
             size_t alloc_sz = std::max(bytes, (size_t)4096);
             QE_CUDA_CHECK(cudaMallocHost(&ptr, alloc_sz));
             cap = alloc_sz;
@@ -161,7 +126,7 @@ struct PinnedBuf {
         return ptr;
     }
     void release() {
-        if (ptr) { sync_main_streams(); cudaFreeHost(ptr); ptr = nullptr; cap = 0; }
+        if (ptr) { cudaDeviceSynchronize(); cudaFreeHost(ptr); ptr = nullptr; cap = 0; }
     }
 };
 
@@ -174,7 +139,7 @@ struct PinnedRing {
         int s = rr;
         rr = (rr + 1) % NSLOTS;
         if (bytes > caps[s]) {
-            if (slots[s]) { sync_main_streams(); cudaFreeHost(slots[s]); slots[s] = nullptr; caps[s] = 0; }
+            if (slots[s]) { cudaDeviceSynchronize(); cudaFreeHost(slots[s]); slots[s] = nullptr; caps[s] = 0; }
             size_t alloc_sz = std::max(bytes, (size_t)4096);
             QE_CUDA_CHECK(cudaMallocHost(&slots[s], alloc_sz));
             caps[s] = alloc_sz;
@@ -182,7 +147,7 @@ struct PinnedRing {
         return slots[s];
     }
     void release() {
-        sync_main_streams();
+        cudaDeviceSynchronize();
         for (int s = 0; s < NSLOTS; ++s) {
             if (slots[s]) { cudaFreeHost(slots[s]); slots[s] = nullptr; caps[s] = 0; }
         }
@@ -387,12 +352,6 @@ static size_t get_fft_cap_bytes(int nnr_s = 0) {
         env_mb = env ? atol(env) : -1;
     }
     long mb = (env_mb > 0) ? env_mb : 48;
-    if (env_mb <= 0) {
-        int slots = get_multi_slots();
-        long budget = get_vram_budget_mb();
-        if (slots >= 8 || (budget > 0 && budget < 6000)) mb = 24;
-        else if (slots >= 4) mb = 32;
-    }
     if (mb < 16) mb = 16;
     if (mb > 1024) mb = 1024;
     return (size_t)mb * 1024ULL * 1024ULL;
@@ -3006,19 +2965,7 @@ struct EvcCache {
         release();
         const char* env_vram = getenv(vram_env);
         const char* env_legacy = (strcmp(vram_env, "QE_GPU_EVC_VRAM_MB") == 0) ? getenv("QE_GPU_EVC_CACHE_MB") : nullptr;
-        long scaled_default_mb = default_vram_mb;
-        if (!env_vram && !env_legacy) {
-            int slots = get_multi_slots();
-            long budget = get_vram_budget_mb();
-            if (budget > 0) {
-                bool is_evc = (strcmp(vram_env, "QE_GPU_EVC_VRAM_MB") == 0);
-                long pct_cap = is_evc ? std::max(256L, budget * 35L / 100L) : std::max(128L, budget * 12L / 100L);
-                scaled_default_mb = std::min(default_vram_mb, pct_cap);
-            } else if (slots > 1) {
-                scaled_default_mb = std::max(256L, default_vram_mb / std::max(1, slots / 2));
-            }
-        }
-        long vram_cap_mb = env_vram ? atol(env_vram) : (env_legacy ? atol(env_legacy) : scaled_default_mb);
+        long vram_cap_mb = env_vram ? atol(env_vram) : (env_legacy ? atol(env_legacy) : default_vram_mb);
         const char* env_host = getenv("QE_GPU_EVC_HOST_MB");
         long host_cap_mb = env_host ? atol(env_host) : default_host_mb;
         if (nks_in <= 1 || (vram_cap_mb <= 0 && host_cap_mb <= 0)) {
@@ -3055,7 +3002,7 @@ struct EvcCache {
 
     void release() {
         if (ptr) {
-            sync_main_streams();
+            cudaDeviceSynchronize();
             if (is_host_pinned) cudaFreeHost(ptr);
             else cudaFree(ptr);
             ptr = nullptr;
@@ -5176,14 +5123,10 @@ static void nonlocal_tiled_nc_on_stream(
     size_t tile_bytes;
     if (cached_tile_mb > 0) {
         tile_bytes = (size_t)std::max(cached_tile_mb, 4L) * 1024ULL * 1024ULL;
+    } else if (full_vkb_bytes > 1024ULL * 1024ULL * 1024ULL) {
+        tile_bytes = 512ULL * 1024ULL * 1024ULL;
     } else {
-        int slots = get_multi_slots();
-        long budget = get_vram_budget_mb();
-        long def_mb = (full_vkb_bytes > 1024ULL * 1024ULL * 1024ULL) ? 512L : 256L;
-        if (slots >= 4 || (budget > 0 && budget < 12000)) {
-            def_mb = std::max(64L, def_mb / std::max(2, slots / 2));
-        }
-        tile_bytes = (size_t)def_mb * 1024ULL * 1024ULL;
+        tile_bytes = 256ULL * 1024ULL * 1024ULL;
     }
     int max_tile_cols = (int)(tile_bytes / std::max(row_len_p * elem_bytes_p, (size_t)1));
     if (max_tile_cols < nhm) max_tile_cols = nhm;

@@ -1870,18 +1870,20 @@ index 673302cc5..5bedb62dc 100644
           first=.true.
        END IF
 diff --git a/PW/src/Makefile b/PW/src/Makefile
-index 33b13248d..30099d0bf 100644
+index 33b13248d..9b251e4e7 100644
 --- a/PW/src/Makefile
 +++ b/PW/src/Makefile
-@@ -285,8 +285,12 @@ d3hess_mod.o
+@@ -285,8 +285,14 @@ d3hess_mod.o
  
  # CUDA Fortran versions of routines
  PWLIBS += \
 +  qe_gpu_wrappers.o \
++  qe_batch_export.o \
 +  qe_k1_dfpt.o \
 +  qe_opencore_4f.o \
    utils_gpu.o \
    oscdft_functions_gpu.o
++pwscf.o : qe_batch_export.o
 +c_bands.o : qe_opencore_4f.o
  
  QEMODS=../../KS_Solvers/libks_solvers.a ../../dft-d3/libdftd3qe.a $(BASEMODS)
@@ -3987,7 +3989,7 @@ diff --git a/PW/src/pwscf.f90 b/PW/src/pwscf.f90
 index a89712727..5c0130802 100644
 --- a/PW/src/pwscf.f90
 +++ b/PW/src/pwscf.f90
-@@ -37,9 +37,24 @@ PROGRAM pwscf
+@@ -37,9 +37,25 @@ PROGRAM pwscf
    !! @bug
    !! No bug.
    !!
@@ -4006,6 +4008,7 @@ index a89712727..5c0130802 100644
 +  USE fft_base,             ONLY : dfftp, dffts
 +  USE funct,                ONLY : reset_funct
 +  USE qe_gpu_accel_mod,     ONLY : qe_accel_reset_job
++  USE qe_batch_export_mod,  ONLY : run_pwscf_export
 +  USE beta_mod,             ONLY : deallocate_tab_beta
 +  USE qrad_mod,             ONLY : deallocate_tab_qrad
 +  USE rhoat_mod,            ONLY : deallocate_tab_rhoat
@@ -4015,7 +4018,7 @@ index a89712727..5c0130802 100644
    USE command_line_options, ONLY : input_file_, command_line, nimage_
    USE upf_utils,            ONLY : matches
    !
-@@ -53,9 +68,104 @@ PROGRAM pwscf
+@@ -53,9 +69,104 @@ PROGRAM pwscf
    !! Status at exit
    LOGICAL :: use_images
    !! true if running "manypw.x"
@@ -4049,7 +4052,7 @@ index a89712727..5c0130802 100644
 +              cmd_code = 0
 +           ELSE IF ( TRIM(ADJUSTL(batch_cmd)) == 'QUIT' ) THEN
 +              cmd_code = 0
-+           ELSE IF ( TRIM(ADJUSTL(batch_cmd)) == 'RUN' ) THEN
++           ELSE IF ( TRIM(ADJUSTL(batch_cmd)) == 'EXPORT' ) THEN
 +              READ( stdin, '(A)', IOSTAT=ios ) batch_inp
 +              IF ( ios == 0 ) READ( stdin, '(A)', IOSTAT=ios ) batch_out
 +              IF ( ios == 0 ) cmd_code = 1
@@ -4063,13 +4066,13 @@ index a89712727..5c0130802 100644
 +        CALL mp_bcast( batch_out, ionode_id, intra_image_comm )
 +
 +        IF ( ionode ) THEN
-+           OPEN( NEWUNIT=job_unit, FILE=TRIM(batch_out), STATUS='REPLACE', ACTION='WRITE' )
++           OPEN( NEWUNIT=job_unit, FILE='/dev/null', STATUS='OLD', ACTION='WRITE' )
 +           stdout = job_unit
 +        END IF
 +
 +        CALL environment_start( 'PWSCF' )
 +        CALL read_input_file( 'PW', TRIM(batch_inp) )
-+        CALL run_pwscf( exit_status )
++        CALL run_pwscf_export( TRIM(batch_out), exit_status )
 +
 +        lflag = ( exit_status == 0 )
 +        IF ( lflag ) THEN
@@ -4690,6 +4693,19 @@ index d127e159d..86c7e0041 100644
 +
 +qe_mc_pbe.o : qe_mc_pbe.cu
 +	nvcc -O3 -arch=sm_90 -std=c++14 -Xcompiler -fPIC -c $< -o $@
+diff --git a/XClib/dft_setting_routines.f90 b/XClib/dft_setting_routines.f90
+index 0c82efc71..f4d811796 100644
+--- a/XClib/dft_setting_routines.f90
++++ b/XClib/dft_setting_routines.f90
+@@ -965,6 +965,8 @@ CONTAINS
+     is_libxc(:) = .FALSE.
+     exx_started = .FALSE.
+     exx_fraction = 0.0_DP
++    screening_parameter = 0.0_DP
++    gau_parameter = 0.0_DP
+     finite_size_cell_volume = -1._DP
+     rho_threshold_lda = 1.E-10_DP
+     rho_threshold_gga = 1.E-6_DP   ; grho_threshold_gga = 1.E-10_DP
 diff --git a/upflib/rhoat_mod.f90 b/upflib/rhoat_mod.f90
 index 879b86397..2edd9108a 100644
 --- a/upflib/rhoat_mod.f90
