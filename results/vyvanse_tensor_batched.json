@@ -1,0 +1,207 @@
+{
+  "gpus": [
+    {
+      "index": 0,
+      "name": "NVIDIA H200",
+      "total_vram_mb": 143771
+    },
+    {
+      "index": 1,
+      "name": "NVIDIA H200",
+      "total_vram_mb": 143771
+    },
+    {
+      "index": 2,
+      "name": "NVIDIA H200",
+      "total_vram_mb": 143771
+    },
+    {
+      "index": 3,
+      "name": "NVIDIA H200",
+      "total_vram_mb": 143771
+    }
+  ],
+  "benchmarks": {
+    "nc_si_pbe_64": {
+      "seq_pw_est_wall_s": 173.866,
+      "max_abs_err_ry": 4.424954624937527e-09,
+      "runs": [
+        {
+          "label": "1x H200 TensorBatchedDFT (B=32)",
+          "strategy": "tensor_batched_B32",
+          "n_gpus": 1,
+          "n_systems": 64,
+          "n_succeeded": 64,
+          "batch_width_total": 32,
+          "wall_s": 3.5518,
+          "setup_boot_s": 1.2037,
+          "throughput_sys_per_s": 18.019,
+          "peak_vram_per_gpu_mb": 8753,
+          "mean_gpu_util_pct": 85.1,
+          "peak_gpu_util_pct": 98,
+          "speedup_vs_seq": 49.0
+        },
+        {
+          "label": "4x H200 MultiGPUTensorPool (4xB=16)",
+          "strategy": "multi_gpu_tensor_pool_4g_B64",
+          "n_gpus": 4,
+          "n_systems": 64,
+          "n_succeeded": 64,
+          "batch_width_total": 64,
+          "wall_s": 0.9959,
+          "setup_boot_s": 0.087,
+          "throughput_sys_per_s": 64.266,
+          "peak_vram_per_gpu_mb": 8753,
+          "mean_gpu_util_pct": 70.4,
+          "peak_gpu_util_pct": 97,
+          "speedup_vs_seq": 174.6
+        }
+      ]
+    },
+    "uspp_doublegrid_si_32": {
+      "seq_pw_est_wall_s": 109.563,
+      "max_abs_err_ry": 4.233516648355362e-09,
+      "runs": [
+        {
+          "label": "1x H200 TensorBatchedDFT (B=16)",
+          "strategy": "tensor_batched_B16",
+          "n_gpus": 1,
+          "n_systems": 32,
+          "n_succeeded": 32,
+          "batch_width_total": 16,
+          "wall_s": 1.7561,
+          "setup_boot_s": 0.8587,
+          "throughput_sys_per_s": 18.222,
+          "peak_vram_per_gpu_mb": 9025,
+          "mean_gpu_util_pct": 68.5,
+          "peak_gpu_util_pct": 95,
+          "speedup_vs_seq": 62.4
+        },
+        {
+          "label": "4x H200 MultiGPUTensorPool (4xB=8)",
+          "strategy": "multi_gpu_tensor_pool_4g_B32",
+          "n_gpus": 4,
+          "n_systems": 32,
+          "n_succeeded": 32,
+          "batch_width_total": 32,
+          "wall_s": 0.6312,
+          "setup_boot_s": 0.1102,
+          "throughput_sys_per_s": 50.693,
+          "peak_vram_per_gpu_mb": 9027,
+          "mean_gpu_util_pct": 59.6,
+          "peak_gpu_util_pct": 95,
+          "speedup_vs_seq": 173.6
+        }
+      ]
+    },
+    "soc_hcp_co_24": {
+      "seq_pw_est_wall_s": 49.964,
+      "max_abs_err_ry": 1.7216848391399253e-08,
+      "runs": [
+        {
+          "label": "1x H200 TensorBatchedDFT (B=12)",
+          "strategy": "tensor_batched_B12",
+          "n_gpus": 1,
+          "n_systems": 24,
+          "n_succeeded": 24,
+          "batch_width_total": 12,
+          "wall_s": 15.1246,
+          "setup_boot_s": 0.6283,
+          "throughput_sys_per_s": 1.587,
+          "peak_vram_per_gpu_mb": 15807,
+          "mean_gpu_util_pct": 89.0,
+          "peak_gpu_util_pct": 100,
+          "speedup_vs_seq": 3.3
+        },
+        {
+          "label": "4x H200 MultiGPUTensorPool (4xB=6)",
+          "strategy": "multi_gpu_tensor_pool_4g_B24",
+          "n_gpus": 4,
+          "n_systems": 24,
+          "n_succeeded": 24,
+          "batch_width_total": 24,
+          "wall_s": 3.7752,
+          "setup_boot_s": 0.1297,
+          "throughput_sys_per_s": 6.357,
+          "peak_vram_per_gpu_mb": 15807,
+          "mean_gpu_util_pct": 83.8,
+          "peak_gpu_util_pct": 100,
+          "speedup_vs_seq": 13.2
+        }
+      ]
+    },
+    "hybrid_hse_soc_8": {
+      "seq_pw_est_wall_s": 45.266,
+      "max_abs_err_ry": 8.049028110690415e-09,
+      "runs": [
+        {
+          "label": "1x H200 TensorBatchedDFT (B=4)",
+          "strategy": "tensor_batched_B4",
+          "n_gpus": 1,
+          "n_systems": 8,
+          "n_succeeded": 8,
+          "batch_width_total": 4,
+          "wall_s": 11.7095,
+          "setup_boot_s": 0.463,
+          "throughput_sys_per_s": 0.683,
+          "peak_vram_per_gpu_mb": 25265,
+          "mean_gpu_util_pct": 95.6,
+          "peak_gpu_util_pct": 100,
+          "speedup_vs_seq": 3.9
+        },
+        {
+          "label": "4x H200 MultiGPUTensorPool (4xB=2)",
+          "strategy": "multi_gpu_tensor_pool_4g_B8",
+          "n_gpus": 4,
+          "n_systems": 8,
+          "n_succeeded": 8,
+          "batch_width_total": 8,
+          "wall_s": 3.1476,
+          "setup_boot_s": 0.1008,
+          "throughput_sys_per_s": 2.542,
+          "peak_vram_per_gpu_mb": 25265,
+          "mean_gpu_util_pct": 89.3,
+          "peak_gpu_util_pct": 100,
+          "speedup_vs_seq": 14.4
+        }
+      ]
+    },
+    "dfpt_uspp_si_8q": {
+      "seq_ph_est_wall_s": 25.346,
+      "max_abs_freq_err_cm1": 0.0181,
+      "abs_eps_inf_err": 0.0003094267223531233,
+      "runs": [
+        {
+          "label": "1x H200 Batched DFPT (48 modes)",
+          "strategy": "tensor_batched_dfpt_Bq8_M48",
+          "n_gpus": 1,
+          "n_systems": 8,
+          "n_succeeded": 8,
+          "batch_width_total": 48,
+          "wall_s": 13.9168,
+          "setup_boot_s": 0.5707,
+          "throughput_sys_per_s": 0.575,
+          "peak_vram_per_gpu_mb": 27889,
+          "mean_gpu_util_pct": 72.4,
+          "peak_gpu_util_pct": 100,
+          "speedup_vs_seq": 1.8
+        },
+        {
+          "label": "4x H200 MultiGPUTensorPool (48 modes)",
+          "strategy": "multi_gpu_tensor_pool_4g_dfpt_Bq8_M48",
+          "n_gpus": 4,
+          "n_systems": 8,
+          "n_succeeded": 8,
+          "batch_width_total": 48,
+          "wall_s": 3.7272,
+          "setup_boot_s": 0.0001,
+          "throughput_sys_per_s": 2.146,
+          "peak_vram_per_gpu_mb": 26255,
+          "mean_gpu_util_pct": 67.6,
+          "peak_gpu_util_pct": 100,
+          "speedup_vs_seq": 6.8
+        }
+      ]
+    }
+  }
+}

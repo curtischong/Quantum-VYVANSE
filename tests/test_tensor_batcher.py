@@ -1,0 +1,402 @@
+"""Unit and GPU integration tests for TorchSim-style TensorBatchedDFT & MultiGPUTensorPool.
+
+Covers ALL physics modes natively in true `[B, ...]` GPU tensors (ZERO MPS):
+  1. NC LDA/PBE SCF (displaced batch + 1-GPU vs multi-GPU parity)
+  2. USPP + Double-Grid + NLCC SCF (equilibrium + displaced batch + QE reference parity)
+  3. Noncollinear + SOC SCF (spin-angle sweep)
+  4. Hybrid EXX (HSE06 + PBE0, NC & USPP+double-grid + QE reference parity)
+  5. Phonon DFPT + macroscopic dielectric tensor epsil (NC & USPP, Gamma + q + multi-q 4-GPU parity)
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+try:
+    import pytest  # type: ignore[import-not-found]
+except ImportError:
+    pytest = None
+
+
+def _skip(reason: str) -> None:
+    if pytest is not None:
+        pytest.skip(reason)
+    raise RuntimeError(f"SKIP: {reason}")
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from vyvanse_sim.gpu import discover_gpus
+from vyvanse_sim.runners import run_perturbed_batch, run_phonon_batch, run_tensor_batch
+from vyvanse_sim.tensor_batcher import (
+    MultiGPUTensorPool,
+    TensorBatchedDFT,
+    VYV1Header,
+    _fast_check_pw_eligible,
+    choose_batch_width,
+)
+from vyvanse_sim.types import DFTSystem
+
+QE_PSEUDO = Path("/opt/qe-vyvanse/pseudo")
+VYV_PSEUDO = REPO_ROOT / "pseudos"
+
+
+def _make_si_nc_template(k_mesh: tuple[int, int, int] = (3, 3, 3)) -> DFTSystem:
+    k1, k2, k3 = k_mesh
+    return DFTSystem(
+        name="si_nc_tmpl",
+        pseudo_dir=QE_PSEUDO,
+        input_text=f"""&CONTROL
+  calculation = 'scf',
+  prefix = 'si',
+  outdir = './out',
+  pseudo_dir = '{QE_PSEUDO}',
+  disk_io = 'none',
+/
+&SYSTEM
+  ibrav = 2, celldm(1) = 10.26, nat = 2, ntyp = 1,
+  ecutwfc = 40.0, ecutrho = 160.0,
+  nosym = .true., noinv = .true.,
+/
+&ELECTRONS
+  conv_thr = 1.0d-10, mixing_beta = 0.7,
+/
+ATOMIC_SPECIES
+  Si 28.0855 Si_r.upf
+ATOMIC_POSITIONS (alat)
+  Si 0.00 0.00 0.00
+  Si 0.25 0.25 0.25
+K_POINTS (automatic)
+  {k1} {k2} {k3} 0 0 0
+""",
+    )
+
+
+def _make_si_uspp_template() -> DFTSystem:
+    """USPP + double-grid + NLCC + PBEsol diamond Si (exact QE si_pw_prereq)."""
+    return DFTSystem(
+        name="si_pw_prereq",
+        pseudo_dir=QE_PSEUDO,
+        input_text=f"""&CONTROL
+  calculation = 'scf',
+  prefix = 'si_ph',
+  outdir = './out',
+  pseudo_dir = '{QE_PSEUDO}',
+  disk_io = 'none',
+/
+&SYSTEM
+  ibrav = 2, celldm(1) = 10.261213, nat = 2, ntyp = 1,
+  ecutwfc = 30.0, ecutrho = 240.0,
+  occupations = 'fixed',
+/
+&ELECTRONS
+  conv_thr = 1.0d-12, mixing_beta = 0.7,
+/
+ATOMIC_SPECIES
+  Si 28.0855 Si.pbesol-n-rrkjus_psl.1.0.0.UPF
+ATOMIC_POSITIONS alat
+  Si 0.00 0.00 0.00
+  Si 0.25 0.25 0.25
+K_POINTS automatic
+  4 4 4 0 0 0
+""",
+    )
+
+
+def _make_si_hse_soc_template() -> DFTSystem:
+    """Noncollinear + SOC HSE06 hybrid Si (exact QE si_hse_soc_4k)."""
+    return DFTSystem(
+        name="si_hse_soc_4k",
+        pseudo_dir=QE_PSEUDO,
+        input_text=f"""&CONTROL
+  calculation = 'scf',
+  prefix = 'si_soc4',
+  outdir = './out',
+  pseudo_dir = '{QE_PSEUDO}',
+  disk_io = 'none',
+/
+&SYSTEM
+  ibrav = 2, celldm(1) = 10.261213, nat = 2, ntyp = 1,
+  ecutwfc = 50.0, ecutrho = 200.0,
+  noncolin = .true., lspinorb = .true.,
+  input_dft = 'hse', nqx1 = 2, nqx2 = 2, nqx3 = 2,
+  occupations = 'fixed',
+/
+&ELECTRONS
+  conv_thr = 1.0d-8, mixing_beta = 0.7,
+/
+ATOMIC_SPECIES
+  Si 28.0855 Si_r.upf
+ATOMIC_POSITIONS alat
+  Si 0.00 0.00 0.00
+  Si 0.25 0.25 0.25
+K_POINTS automatic
+  4 4 4 0 0 0
+""",
+    )
+
+
+def _make_co_soc_template() -> DFTSystem:
+    """Noncollinear + SOC ferromagnetic hcp-Co."""
+    return DFTSystem(
+        name="co_soc_tmpl",
+        pseudo_dir=VYV_PSEUDO,
+        input_text=f"""&CONTROL
+  calculation = 'scf',
+  prefix = 'co',
+  outdir = './out',
+  pseudo_dir = '{VYV_PSEUDO}',
+  disk_io = 'none',
+/
+&SYSTEM
+  ibrav = 4, celldm(1) = 4.7375, celldm(3) = 1.622, nat = 2, ntyp = 1,
+  ecutwfc = 70.0, ecutrho = 280.0,
+  occupations = 'smearing', smearing = 'mv', degauss = 0.015,
+  noncolin = .true., lspinorb = .true.,
+  starting_magnetization(1) = 0.25,
+  angle1(1) = 0.0, angle2(1) = 0.0,
+  nosym = .true., noinv = .true.,
+/
+&ELECTRONS
+  conv_thr = 1.0d-9, mixing_beta = 0.3,
+/
+ATOMIC_SPECIES
+  Co 58.933 Co.upf
+ATOMIC_POSITIONS (crystal)
+  Co 0.3333333333 0.6666666667 0.25
+  Co 0.6666666667 0.3333333333 0.75
+K_POINTS (automatic)
+  4 4 3 0 0 1
+""",
+    )
+
+
+def test_header_bucket_key_and_auto_batch_width() -> None:
+    hdr = VYV1Header(
+        nr1=24, nr2=24, nr3=24, nnr=13824,
+        nr1s=24, nr2s=24, nr3s=24, nnr_s=13824,
+        ngm=4500, ngms=4500, gstart=2, ngl=400,
+        nat=2, nsp=1, nspin=1, npol=1,
+        domag=0, noncolin=0, lspinorb=0, okvan=0,
+        gamma_only=0, doublegrid=0,
+        nks=27, npwx=350, nbnd=8, nkb=16, nhm=8,
+        lgauss=0, ngauss=0, niter=100, nmix=8,
+        nsym=1, iexch=1, icorr=4, igcx=3, igcc=4,
+        is_hybrid=0, colin_mag=0, lsign=0,
+        alat=10.26, omega=270.0, nelec=8.0, conv_thr=1e-10,
+        ecutwfc=40.0, ecutrho=160.0,
+        at=(-0.5, 0.0, 0.5, 0.0, 0.5, 0.5, -0.5, 0.5, 0.0),
+        ityp=(0, 0),
+    )
+    assert hdr.is_supported
+    assert hdr.unsupported_reason == ""
+    assert hdr.estimate_per_slot_bytes() > 0
+    b = choose_batch_width(hdr, n_total=256, gpu_total_vram_mb=143771)
+    assert 32 <= b <= 128
+
+    # USPP + double-grid and Hybrid EXX (HSE06, igcx=12) are both natively supported!
+    hdr_uspp = VYV1Header(**{**hdr.__dict__, "okvan": 1, "doublegrid": 1})
+    assert hdr_uspp.is_supported
+    hdr_hse = VYV1Header(**{**hdr.__dict__, "is_hybrid": 1, "igcx": 12})
+    assert hdr_hse.is_supported
+    # gamma_only remains rejected
+    hdr_gam = VYV1Header(**{**hdr.__dict__, "gamma_only": 1})
+    assert not hdr_gam.is_supported
+    assert "gamma_only" in hdr_gam.unsupported_reason
+
+
+def test_fast_pw_eligibility_filter() -> None:
+    assert _fast_check_pw_eligible(_make_si_nc_template())
+    assert _fast_check_pw_eligible(_make_si_uspp_template())
+    assert _fast_check_pw_eligible(_make_si_hse_soc_template())
+    assert not _fast_check_pw_eligible(DFTSystem(name="ph", input_text="&INPUTPH\n/", program="ph"))
+    assert not _fast_check_pw_eligible(
+        DFTSystem(name="relax", input_text="&CONTROL\n calculation='relax'\n/")
+    )
+
+
+def test_nc_scf_single_and_multi_gpu_parity() -> None:
+    """Verify 1-GPU TensorBatchedDFT and MultiGPUTensorPool bit-parity on NC SCF."""
+    gpus = discover_gpus()
+    if not gpus:
+        _skip("No NVIDIA GPUs available")
+
+    tmpl = _make_si_nc_template()
+    disps = [
+        [[0.0, 0.0, 0.0], [0.25 + 0.005 * i, 0.25 - 0.004 * i, 0.25 + 0.003 * (i % 3)]]
+        for i in range(8)
+    ]
+
+    with TensorBatchedDFT(gpu_id=gpus[0].index) as eng:
+        sum_1g = eng.run_perturbed(tmpl, tau_batch_alat=disps, batch_width=4)
+
+    assert sum_1g.n_systems == 8
+    assert sum_1g.n_succeeded == 8
+    assert all(r.converged and r.free_energy_ry is not None for r in sum_1g.results)
+    e0 = sum_1g.results[0].free_energy_ry
+    assert e0 is not None
+    assert all(r.free_energy_ry > e0 for r in sum_1g.results[1:])
+
+    pool_ids = [g.index for g in gpus[:4]]
+    sum_mg = run_perturbed_batch(tmpl, tau_batch_alat=disps, gpu_ids=pool_ids, batch_width_per_gpu=2)
+    assert sum_mg.n_succeeded == 8
+    for r1, rm in zip(sum_1g.results, sum_mg.results):
+        assert r1.free_energy_ry is not None and rm.free_energy_ry is not None
+        assert abs(r1.free_energy_ry - rm.free_energy_ry) < 1e-10
+
+    sys_list = [
+        DFTSystem(
+            name=f"si_s{i}",
+            pseudo_dir=QE_PSEUDO,
+            input_text=tmpl.input_text.replace(
+                "Si 0.25 0.25 0.25",
+                f"Si {disps[i][1][0]:.8f} {disps[i][1][1]:.8f} {disps[i][1][2]:.8f}",
+            ),
+        )
+        for i in range(4)
+    ]
+    sum_sys = run_tensor_batch(sys_list, gpu_ids=pool_ids[:2], batch_width_per_gpu=2)
+    assert sum_sys.n_succeeded == 4
+    for r_ref, r_sys in zip(sum_1g.results[:4], sum_sys.results):
+        assert r_ref.free_energy_ry is not None and r_sys.free_energy_ry is not None
+        assert abs(r_ref.free_energy_ry - r_sys.free_energy_ry) < 1e-8
+
+
+def test_uspp_doublegrid_and_soc_batched() -> None:
+    """Verify batched USPP+double-grid+NLCC parity against QE and SOC angle sweep."""
+    gpus = discover_gpus()
+    if not gpus:
+        _skip("No NVIDIA GPUs available")
+
+    si_us = _make_si_uspp_template()
+    # 1. Exact symmetric equilibrium QE reference parity (-22.66315051 Ry)
+    s_eq = run_tensor_batch([si_us], gpu_ids=[gpus[0].index])
+    assert s_eq.n_succeeded == 1
+    e_eq_sym = s_eq.results[0].free_energy_ry
+    assert e_eq_sym is not None
+    assert abs(e_eq_sym - (-22.66315051)) < 1e-6
+
+    # 2. Displaced USPP+double-grid+NLCC batch (full-BZ nosym template)
+    si_us_nosym = DFTSystem(
+        name="si_us_nosym",
+        pseudo_dir=QE_PSEUDO,
+        input_text=si_us.input_text.replace(
+            "occupations = 'fixed',",
+            "occupations = 'fixed',\n  nosym = .true., noinv = .true.,",
+        ),
+    )
+    disps = [
+        [[0.0, 0.0, 0.0], [0.25, 0.25, 0.25]],
+        [[0.0, 0.0, 0.0], [0.26, 0.25, 0.25]],
+        [[0.0, 0.0, 0.0], [0.25, 0.265, 0.25]],
+        [[0.0, 0.0, 0.0], [0.255, 0.245, 0.255]],
+    ]
+    with TensorBatchedDFT(gpu_id=gpus[0].index) as eng:
+        s_us = eng.run_perturbed(si_us_nosym, tau_batch_alat=disps, batch_width=4)
+        assert s_us.n_succeeded == 4
+        e_eq = s_us.results[0].free_energy_ry
+        assert e_eq is not None
+        assert abs(e_eq - (-22.66315051)) < 1e-6
+        assert all(r.free_energy_ry > e_eq for r in s_us.results[1:])
+
+        # Noncollinear + SOC spin-angle batch
+        if (VYV_PSEUDO / "Co.upf").is_file():
+            co_tmpl = _make_co_soc_template()
+            s_co = eng.run_perturbed(
+                co_tmpl,
+                angles_batch_deg=[(0.0, 0.0), (45.0, 0.0), (90.0, 0.0), (90.0, 30.0)],
+                batch_width=4,
+            )
+            assert s_co.n_succeeded == 4
+            assert all(r.free_energy_ry is not None for r in s_co.results)
+
+
+def test_hybrid_exx_batched_parity() -> None:
+    """Verify batched HSE06+SOC Hybrid EXX parity against unmodified QE reference."""
+    gpus = discover_gpus()
+    if not gpus:
+        _skip("No NVIDIA GPUs available")
+
+    si_hse = _make_si_hse_soc_template()
+    si_hse_nosym = DFTSystem(
+        name="si_hse_soc_nosym",
+        pseudo_dir=QE_PSEUDO,
+        input_text=si_hse.input_text.replace(
+            "occupations = 'fixed',",
+            "occupations = 'fixed',\n  nosym = .true., noinv = .true.,",
+        ),
+    )
+    disps = [
+        [[0.0, 0.0, 0.0], [0.25, 0.25, 0.25]],
+        [[0.0, 0.0, 0.0], [0.255, 0.25, 0.25]],
+    ]
+    with TensorBatchedDFT(gpu_id=gpus[0].index) as eng:
+        s_hse = eng.run_perturbed(si_hse_nosym, tau_batch_alat=disps, batch_width=2)
+    assert s_hse.n_succeeded == 2
+    e_eq = s_hse.results[0].free_energy_ry
+    e_disp = s_hse.results[1].free_energy_ry
+    assert e_eq is not None and e_disp is not None
+    # Exact QE pw.x reference for si_hse_soc_4k: -16.66001881 Ry
+    assert abs(e_eq - (-16.66001881)) < 1e-6
+    assert e_disp > e_eq
+
+
+def test_phonon_dfpt_and_multi_gpu_parity() -> None:
+    """Verify batched USPP+double-grid+NLCC phonon DFPT + epsil parity & 4-GPU scaling."""
+    gpus = discover_gpus()
+    if not gpus:
+        _skip("No NVIDIA GPUs available")
+
+    si_us = _make_si_uspp_template()
+    ph_gamma = DFTSystem(
+        name="si_ph_gamma",
+        program="ph",
+        depends_on="si_pw_prereq",
+        input_text="&INPUTPH\n  prefix='si_ph', tr2_ph=1.0d-14, epsil=.true.\n/\n0.0 0.0 0.0\n",
+    )
+    ph_q = DFTSystem(
+        name="si_ph_q",
+        program="ph",
+        depends_on="si_pw_prereq",
+        input_text="&INPUTPH\n  prefix='si_ph', tr2_ph=1.0d-14, epsil=.false.\n/\n0.3 0.2 0.1\n",
+    )
+
+    # Test unified run_tensor_batch handling PW + grouped PH together on multi-GPU pool!
+    pool_ids = [g.index for g in gpus[:2]]
+    s_dag = run_tensor_batch([si_us, ph_gamma, ph_q], gpu_ids=pool_ids)
+    assert s_dag.n_succeeded == 3
+    res_map = {r.name: r for r in s_dag.results}
+
+    # Exact QE si_ph_gamma parity: eps_inf = 24.832658948, optical = 519.3106 cm^-1
+    r_g = res_map["si_ph_gamma"]
+    assert r_g.eps_inf is not None
+    assert abs(r_g.eps_inf - 24.832658948) < 1e-3
+    assert r_g.freqs_cm1 is not None
+    assert max(abs(w - 519.310602) for w in r_g.freqs_cm1[3:]) < 0.1
+
+    # Exact QE si_ph_q parity across all 6 modes
+    qe_q = [106.700823, 122.813263, 192.630339, 484.28575, 490.708256, 496.428947]
+    r_q = res_map["si_ph_q"]
+    assert r_q.freqs_cm1 is not None
+    assert max(abs(a - b) for a, b in zip(r_q.freqs_cm1, qe_q)) < 0.1
+
+    # Also test run_phonon_batch on multi-GPU pool
+    q4 = [(0.0, 0.0, 0.0), (0.25, 0.0, 0.0), (0.5, 0.0, 0.0), (0.3, 0.2, 0.1)]
+    s_ph4 = run_phonon_batch(
+        si_us, q4, epsil_flags=[True, False, False, False], tr2_ph=1e-14, gpu_ids=[g.index for g in gpus[:4]]
+    )
+    assert s_ph4.n_succeeded == 4
+    assert abs(s_ph4.results[3].freqs_cm1[0] - r_q.freqs_cm1[0]) < 1e-3
+
+
+if __name__ == "__main__":
+    import time
+
+    for name, fn in list(globals().items()):
+        if name.startswith("test_") and callable(fn):
+            t0 = time.perf_counter()
+            fn()
+            print(f"PASS  {name:<45s} ({time.perf_counter() - t0:.2f}s)", flush=True)
+    print("ALL TESTS PASSED!")

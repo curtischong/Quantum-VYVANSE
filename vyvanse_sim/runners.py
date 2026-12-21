@@ -1,60 +1,117 @@
-"""High-level TorchSim-style entry points for multi-system GPU-parallel DFT."""
+"""High-level TorchSim-style entry points for tensor-batched GPU DFT & DFPT."""
 
 from __future__ import annotations
 
 from dataclasses import asdict
+from pathlib import Path
+from typing import Sequence
 
-from vyvanse_sim.batcher import BinningDFTBatcher, InFlightDFTBatcher
 from vyvanse_sim.gpu import discover_gpus
-from vyvanse_sim.types import BatchConfig, BatchSummary, DFTSystem
+from vyvanse_sim.tensor_batcher import MultiGPUTensorPool, TensorBatchedDFT
+from vyvanse_sim.types import BatchSummary, DFTSystem
 
 
-def run_batch(
-    systems: list[DFTSystem],
-    config: BatchConfig | None = None,
+def run_tensor_batch(
+    systems: Sequence[DFTSystem],
+    *,
+    gpu_ids: Sequence[int] | None = None,
+    batch_width_per_gpu: int | None = None,
+    max_scf_iter: int = 100,
+    qe_bin_dir: Path = Path("/opt/qe-vyvanse/bin"),
 ) -> BatchSummary:
-    """Run multiple DFT systems concurrently across all available GPUs.
+    """Run DFT / Hybrid EXX / Phonon DFPT systems via true `[B, ...]` GPU tensor batching.
 
-    Uses InFlightDFTBatcher (zero-barrier hot-swapping) by default, or
-    BinningDFTBatcher when config.strategy == "binning".
+    Uses ONE CUDA context per GPU (ZERO MPS). When multiple GPUs are specified or
+    auto-discovered, shards shape-compatible SCF buckets and phonon q-points across all GPUs.
     """
-    cfg = config or BatchConfig()
-    if cfg.strategy == "binning":
-        return BinningDFTBatcher(cfg).run(systems)
-    return InFlightDFTBatcher(cfg).run(systems)
+    ids = list(gpu_ids) if gpu_ids is not None else [g.index for g in discover_gpus()]
+    if len(ids) <= 1:
+        gid = ids[0] if ids else 0
+        with TensorBatchedDFT(gid, qe_bin_dir=qe_bin_dir) as eng:
+            return eng.run_systems(
+                systems,
+                batch_width=batch_width_per_gpu,
+                max_scf_iter=max_scf_iter,
+            )
+    with MultiGPUTensorPool(ids, qe_bin_dir=qe_bin_dir) as pool:
+        return pool.run_systems(
+            systems,
+            batch_width_per_gpu=batch_width_per_gpu,
+            max_scf_iter=max_scf_iter,
+        )
 
 
-def run_sequential(
-    systems: list[DFTSystem],
-    config: BatchConfig | None = None,
+def run_perturbed_batch(
+    template: DFTSystem | Path | str,
+    *,
+    n_total: int | None = None,
+    tau_batch_alat: Sequence[Sequence[Sequence[float]]] | Sequence[float] | None = None,
+    angles_batch_deg: Sequence[tuple[float, float]] | None = None,
+    gpu_ids: Sequence[int] | None = None,
+    batch_width_per_gpu: int | None = None,
+    max_scf_iter: int = 100,
+    disable_sym_on_disp: bool = True,
+    qe_bin_dir: Path = Path("/opt/qe-vyvanse/bin"),
+    names: Sequence[str] | None = None,
 ) -> BatchSummary:
-    """Run multiple DFT systems strictly sequentially (1 at a time on 1 GPU) as a baseline."""
-    base = config or BatchConfig()
-    if base.gpu_ids:
-        single_gpu = [base.gpu_ids[0]]
-    else:
-        single_gpu = [discover_gpus()[0].index]
-    seq_cfg = BatchConfig(
-        qe_bin_dir=base.qe_bin_dir,
-        work_dir=base.work_dir,
-        gpu_ids=single_gpu,
-        max_vram_fraction=base.max_vram_fraction,
-        max_concurrent_per_gpu=1,
-        use_mps=False,
-        direct_launch=base.direct_launch,
-        persistent_workers=False,
-        enable_tail_boost=False,
-        max_oom_retries=base.max_oom_retries,
-        telemetry_interval_s=base.telemetry_interval_s,
-        pin_cpu_cores=base.pin_cpu_cores,
-        strategy="inflight",
-        extra_env=dict(base.extra_env),
-        verbose=base.verbose,
-    )
-    summary = InFlightDFTBatcher(seq_cfg).run(systems)
-    summary.strategy = "sequential"
-    summary.mps_enabled = False
-    return summary
+    """Solve N displaced structures and/or spin rotations from ONE template via `[B, ...]` tensors."""
+    ids = list(gpu_ids) if gpu_ids is not None else [g.index for g in discover_gpus()]
+    if len(ids) <= 1:
+        gid = ids[0] if ids else 0
+        with TensorBatchedDFT(gid, qe_bin_dir=qe_bin_dir) as eng:
+            return eng.run_perturbed(
+                template,
+                n_total=n_total,
+                tau_batch_alat=tau_batch_alat,
+                angles_batch_deg=angles_batch_deg,
+                batch_width=batch_width_per_gpu,
+                max_scf_iter=max_scf_iter,
+                disable_sym_on_disp=disable_sym_on_disp,
+                names=names,
+            )
+    with MultiGPUTensorPool(ids, qe_bin_dir=qe_bin_dir) as pool:
+        return pool.run_perturbed(
+            template,
+            n_total=n_total,
+            tau_batch_alat=tau_batch_alat,
+            angles_batch_deg=angles_batch_deg,
+            batch_width_per_gpu=batch_width_per_gpu,
+            max_scf_iter=max_scf_iter,
+            disable_sym_on_disp=disable_sym_on_disp,
+            names=names,
+        )
+
+
+def run_phonon_batch(
+    pw_template: DFTSystem | Path | str,
+    q_points: Sequence[tuple[float, float, float]],
+    *,
+    epsil_flags: Sequence[bool] | None = None,
+    tr2_ph: float = 1.0e-14,
+    gpu_ids: Sequence[int] | None = None,
+    qe_bin_dir: Path = Path("/opt/qe-vyvanse/bin"),
+    names: Sequence[str] | None = None,
+) -> BatchSummary:
+    """Solve B_q phonon q-points (B_q * 3 * nat modes) via true batched GPU DFPT."""
+    ids = list(gpu_ids) if gpu_ids is not None else [g.index for g in discover_gpus()]
+    if len(ids) <= 1 or len(q_points) <= 1:
+        gid = ids[0] if ids else 0
+        with TensorBatchedDFT(gid, qe_bin_dir=qe_bin_dir) as eng:
+            return eng.run_phonon_batch(
+                pw_template,
+                q_points,
+                epsil_flags=epsil_flags,
+                tr2_ph=tr2_ph,
+                names=names,
+            )
+    with MultiGPUTensorPool(ids, qe_bin_dir=qe_bin_dir) as pool:
+        return pool.run_phonon_batch(
+            pw_template,
+            q_points,
+            epsil_flags=epsil_flags,
+            tr2_ph=tr2_ph,
+            names=names,
+        )
 
 
 def summary_to_dict(summary: BatchSummary) -> dict[str, object]:

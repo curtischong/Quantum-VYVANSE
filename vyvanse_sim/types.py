@@ -1,4 +1,4 @@
-"""Core data models for Quantum-VYVANSE multi-system GPU-parallel DFT."""
+"""Core data models for Quantum-VYVANSE TorchSim-style Tensor-Batched DFT."""
 
 from __future__ import annotations
 
@@ -19,49 +19,9 @@ class GPUDevice:
     free_vram_mb: int
 
 
-@dataclass(frozen=True)
-class ResourceEstimate:
-    """Analytical GPU memory and compute cost estimate for a DFT calculation."""
-
-    estimated_vram_mb: int
-    estimated_cost: float
-    compute_slots: int
-    nat: int
-    ecutwfc: float
-    ecutrho: float
-    nk_est: int
-    nbnd_est: int
-    noncolin: bool
-    is_hybrid: bool
-    is_phonon: bool
-    is_gpu_saturating: bool = False
-
-
-@dataclass(frozen=True)
-class ResourcePlan:
-    """Concrete execution resource assignment for a single DFT job."""
-
-    gpu_index: int
-    vram_reservation_mb: int
-    vram_budget_mb: int
-    multi_slots: int
-    kstreams: int
-    np_ranks: int
-    nk_pools: int
-    omp_threads: int
-    cpu_cores: tuple[int, ...]
-    direct_launch: bool
-    gpu_indices: tuple[int, ...] = ()
-    use_persistent_worker: bool = False
-
-
 @dataclass
 class DFTSystem:
-    """Specification of a single DFT calculation (pw.x or ph.x) in a batch.
-
-    Analogous to a single structure/state in TorchSim, extended with QE input
-    metadata and optional workflow dependencies (e.g., ph.x depending on pw.x).
-    """
+    """Specification of a single DFT calculation (pw.x SCF or ph.x DFPT) in a batch."""
 
     name: str
     input_text: str
@@ -72,9 +32,6 @@ class DFTSystem:
     depends_on: str | None = None
     copy_outdir_from: str | None = None
     timeout_s: float = 600.0
-    estimated_vram_mb: int | None = None
-    estimated_cost: float | None = None
-    priority: float = 0.0
     reference_energy_ry: float | None = None
     reference_freqs_cm1: list[float] | None = None
     group: str = "default"
@@ -83,7 +40,7 @@ class DFTSystem:
 
 @dataclass
 class DFTResult:
-    """Parsed outcome and telemetry for one completed DFTSystem."""
+    """Outcome and telemetry for one completed DFTSystem."""
 
     name: str
     program: ProgramKind
@@ -141,32 +98,8 @@ class TelemetrySummary:
 
 
 @dataclass
-class BatchConfig:
-    """Configuration for multi-system GPU-parallel DFT execution."""
-
-    qe_bin_dir: Path = Path("/opt/qe-vyvanse/bin")
-    work_dir: Path = Path("./work/vyvanse_batch")
-    gpu_ids: list[int] | None = None
-    max_vram_fraction: float = 0.85
-    max_concurrent_per_gpu: int | None = None
-    use_mps: bool = True
-    mps_pipe_dir: Path | None = None
-    mps_log_dir: Path | None = None
-    direct_launch: bool = True
-    persistent_workers: bool = True
-    enable_tail_boost: bool = True
-    tail_boost_max_ranks: int = 4
-    max_oom_retries: int = 2
-    telemetry_interval_s: float = 0.1
-    pin_cpu_cores: bool = True
-    strategy: Literal["inflight", "binning"] = "inflight"
-    extra_env: dict[str, str] = field(default_factory=dict)
-    verbose: bool = True
-
-
-@dataclass
 class BatchSummary:
-    """Aggregate report for a completed multi-system DFT batch."""
+    """Aggregate report for a completed tensor-batched DFT run."""
 
     strategy: str
     n_systems: int
@@ -177,7 +110,6 @@ class BatchSummary:
     effective_parallelism: float
     max_concurrent_active: int
     gpu_ids: list[int]
-    mps_enabled: bool
     results: list[DFTResult]
     telemetry: TelemetrySummary
     worker_boot_s: float = 0.0
