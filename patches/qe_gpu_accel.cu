@@ -120,6 +120,17 @@ static void sync_main_streams() {
     if (g_stream_vnl) cudaStreamSynchronize(g_stream_vnl);
 }
 
+__attribute__((constructor))
+static void qe_accel_configure_cuda_schedule() {
+    const char* slots_env = getenv("QE_GPU_MULTI_SLOTS");
+    const char* sched_env = getenv("QE_GPU_CUDA_YIELD");
+    int slots = slots_env ? atoi(slots_env) : 1;
+    int yield_flag = sched_env ? atoi(sched_env) : (slots > 1 ? 1 : 0);
+    if (yield_flag != 0) {
+        (void)cudaSetDeviceFlags(cudaDeviceScheduleYield);
+    }
+}
+
 struct GrowBuf {
     void* ptr = nullptr;
     size_t cap = 0;
@@ -3879,6 +3890,8 @@ static void clear_caches() {
     g_meta_nkb = -1;
     g_spinor_npw = 0;
     g_spinor_npwx = 0;
+    g_blt_ldos_nnr = 0;
+    g_blt_ldos_valid = 0;
 }
 
 static void ensure_kb_metadata(int nat, int nkb, const int* ofsbeta_h, const int* ityp_h, const int* nh_h) {

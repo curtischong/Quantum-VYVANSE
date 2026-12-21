@@ -1135,12 +1135,10 @@ CONTAINS
 
     ! Adaptive shared-GPU k-stream capping when multiple systems share one GPU via MPS
     IF (qe_accel_kstreams == -1 .AND. qe_accel_multi_slots > 1) THEN
-       IF (qe_accel_vram_budget_mb > 0 .AND. qe_accel_vram_budget_mb < 6000) THEN
+       IF (qe_accel_multi_slots >= 4 .OR. (qe_accel_vram_budget_mb > 0 .AND. qe_accel_vram_budget_mb < 8000)) THEN
           qe_accel_kstreams = 1
-       ELSE IF (qe_accel_multi_slots >= 4) THEN
-          qe_accel_kstreams = 2
        ELSE
-          qe_accel_kstreams = 3
+          qe_accel_kstreams = 2
        END IF
     END IF
 
@@ -1192,6 +1190,23 @@ CONTAINS
        IF (stat == 0 .AND. rval >= 0.0D0) qe_rs_vnl_dr2_cut = rval
     END IF
   END SUBROUTINE qe_accel_init_env
+
+  SUBROUTINE qe_accel_reset_job()
+    IMPLICIT NONE
+    qe_scf_iter_cur = 0
+    qe_current_ethr = 1.0D0
+    qe_current_dr2 = 1.0D0
+    qe_safe_ethr_locked = .FALSE.
+    qe_fp64_locked = .FALSE.
+    qe_prev_iter_exact_fp64 = .FALSE.
+    qe_safe_mixed_active = .FALSE.
+    qe_mixed_active = .FALSE.
+    qe_safe_sb_active = .FALSE.
+    qe_mg_active = .FALSE.
+    qe_col_active = .FALSE.
+    qe_tiled_vkb_active = .FALSE.
+    qe_opencore_4f_enabled = .FALSE.
+  END SUBROUTINE qe_accel_reset_job
 
   INTEGER FUNCTION qe_next_smooth_even( n_in ) RESULT(res)
     INTEGER, INTENT(IN) :: n_in

@@ -12,10 +12,12 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from vyvanse_sim.batcher import _QueuedJob, _compute_priorities, to_constant_volume_bins
-from vyvanse_sim.benchmark_22 import build_22_systems
-from vyvanse_sim.memory import estimate_resources
+from vyvanse_sim.benchmark_22 import build_22_systems, build_throughput_suite, geometric_mean
+from vyvanse_sim.gpu import CPUCoreAllocator
+from vyvanse_sim.memory import compute_auto_concurrency, determine_max_batch_size, estimate_resources
+from vyvanse_sim.mps import PerGPUMPSPool
 from vyvanse_sim.parser import detect_oom, parse_qe_duration, parse_qe_output
-from vyvanse_sim.types import DFTSystem
+from vyvanse_sim.types import DFTSystem, GPUDevice
 
 
 def test_build_22_systems_structure() -> None:
@@ -110,3 +112,44 @@ def test_parsers_pw_ph_and_oom() -> None:
     assert r_ph.eps_inf == 24.832658948
     assert r_ph.freqs_cm1 == [-19.472786, 519.310602]
     assert r_ph.qe_wall_s == 2.41
+
+
+def test_torchsim_auto_concurrency_and_best_fit_bins() -> None:
+    h200 = GPUDevice(index=0, name="NVIDIA H200", total_vram_mb=143771, free_vram_mb=140000)
+    small_batch = build_throughput_suite(n_systems=64)
+    assert len(small_batch) == 64
+    assert len({s.name for s in small_batch}) == 64
+
+    max_bs = determine_max_batch_size(small_batch, h200)
+    assert 16 <= max_bs <= 24
+
+    gpus = [GPUDevice(index=i, name="NVIDIA H200", total_vram_mb=143771, free_vram_mb=140000) for i in range(4)]
+    limits = compute_auto_concurrency(small_batch, gpus, total_cpu_cores=104)
+    assert len(limits) == 4
+    assert all(16 <= v <= 24 for v in limits.values())
+
+    # Best-Fit Decreasing should place 3500 with 6000 (9500 <= 10000) rather than 5000
+    jobs = [
+        _QueuedJob(i, DFTSystem(name=f"j{i}", input_text=""), estimate_resources(DFTSystem(name=f"j{i}", input_text="")), 1.0, v)
+        for i, v in enumerate([6000, 5000, 3500, 4500])
+    ]
+    bins = to_constant_volume_bins(jobs, max_volume=10000, max_items_per_bin=3)
+    assert len(bins) == 2
+    bin_sets = [sorted(j.vram_mb for j in b) for b in bins]
+    assert [3500, 6000] in bin_sets
+    assert [4500, 5000] in bin_sets
+
+
+def test_numa_core_allocator_and_per_gpu_mps_env() -> None:
+    alloc = CPUCoreAllocator({0: [0, 1, 2, 3], 1: [4, 5, 6, 7]})
+    c0 = alloc.acquire(2, gpu_index=0)
+    c1 = alloc.acquire(2, gpu_index=1)
+    assert c0 == (0, 1)
+    assert c1 == (4, 5)
+    alloc.release(c0)
+    assert alloc.acquire(2, gpu_index=0) == (0, 1)
+
+    pool = PerGPUMPSPool([0, 1], enabled=False)
+    assert pool.env_for_gpu(0)["CUDA_VISIBLE_DEVICES"] == "0"
+    assert pool.env_for_gpu(1)["CUDA_VISIBLE_DEVICES"] == "1"
+    assert geometric_mean([4.0, 16.0]) == pytest.approx(8.0)

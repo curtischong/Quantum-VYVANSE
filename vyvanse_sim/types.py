@@ -34,6 +34,7 @@ class ResourceEstimate:
     noncolin: bool
     is_hybrid: bool
     is_phonon: bool
+    is_gpu_saturating: bool = False
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,8 @@ class ResourcePlan:
     omp_threads: int
     cpu_cores: tuple[int, ...]
     direct_launch: bool
+    gpu_indices: tuple[int, ...] = ()
+    use_persistent_worker: bool = False
 
 
 @dataclass
@@ -145,13 +148,14 @@ class BatchConfig:
     work_dir: Path = Path("./work/vyvanse_batch")
     gpu_ids: list[int] | None = None
     max_vram_fraction: float = 0.85
-    max_concurrent_per_gpu: int = 6
+    max_concurrent_per_gpu: int | None = None
     use_mps: bool = True
     mps_pipe_dir: Path | None = None
     mps_log_dir: Path | None = None
-    direct_launch: bool = False
+    direct_launch: bool = True
+    persistent_workers: bool = True
     enable_tail_boost: bool = True
-    tail_boost_max_ranks: int = 2
+    tail_boost_max_ranks: int = 4
     max_oom_retries: int = 2
     telemetry_interval_s: float = 0.1
     pin_cpu_cores: bool = True
@@ -176,3 +180,5 @@ class BatchSummary:
     mps_enabled: bool
     results: list[DFTResult]
     telemetry: TelemetrySummary
+    worker_boot_s: float = 0.0
+    throughput_sys_per_s: float = 0.0

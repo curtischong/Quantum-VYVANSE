@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -22,6 +23,7 @@ if str(REPO_ROOT / "benchmarks") not in sys.path:
 
 import qe_verifier as qv
 
+from vyvanse_sim.batcher import InFlightDFTBatcher
 from vyvanse_sim.runners import run_batch, run_sequential, summary_to_dict
 from vyvanse_sim.types import BatchConfig, BatchSummary, DFTResult, DFTSystem
 
@@ -554,6 +556,14 @@ K_POINTS automatic
     return systems
 
 
+def geometric_mean(values: list[float]) -> float:
+    """Compute geometric mean of positive finite floats (returns 0.0 if none)."""
+    pos = [v for v in values if v > 0.0 and math.isfinite(v)]
+    if not pos:
+        return 0.0
+    return math.exp(sum(math.log(v) for v in pos) / len(pos))
+
+
 def verify_parity(
     seq_summary: BatchSummary,
     par_summary: BatchSummary,
@@ -569,10 +579,18 @@ def verify_parity(
     all_pass = True
     max_dE_ry = 0.0
     max_dfreq = 0.0
+    seq_walls: list[float] = []
+    par_walls: list[float] = []
+    eff_speedups: list[float] = []
+    eff_par = par_summary.effective_parallelism if par_summary.effective_parallelism > 0 else 1.0
 
     for name, sr in seq_map.items():
         pr = par_map[name]
         ok = sr.converged and pr.converged
+        if sr.wall_s > 0.0 and pr.wall_s > 0.0:
+            seq_walls.append(sr.wall_s)
+            par_walls.append(pr.wall_s)
+            eff_speedups.append(sr.wall_s / (pr.wall_s / eff_par))
         entry: dict[str, object] = {
             "seq_converged": sr.converged,
             "par_converged": pr.converged,
@@ -607,6 +625,9 @@ def verify_parity(
     return {
         "all_pass": all_pass,
         "speedup_vs_sequential": speedup,
+        "geomean_effective_speedup": round(geometric_mean(eff_speedups), 4),
+        "geomean_seq_wall_s": round(geometric_mean(seq_walls), 4),
+        "geomean_par_wall_s": round(geometric_mean(par_walls), 4),
         "seq_total_wall_s": seq_summary.total_wall_s,
         "par_total_wall_s": par_summary.total_wall_s,
         "max_abs_dE_ry": max_dE_ry,
@@ -615,40 +636,93 @@ def verify_parity(
     }
 
 
+def build_throughput_suite(
+    n_systems: int = 64,
+    *,
+    vyvanse_pseudo_dir: Path | None = None,
+    qe_pseudo_dir: Path | None = None,
+) -> list[DFTSystem]:
+    """Build a TorchSim-style high-throughput multi-material DFT screening batch."""
+    all_22 = {
+        s.name: s
+        for s in build_22_systems(
+            vyvanse_pseudo_dir=vyvanse_pseudo_dir,
+            qe_pseudo_dir=qe_pseudo_dir,
+        )
+    }
+    templates = [
+        all_22["si_hse_soc_4k"],
+        all_22["au_hse_soc_4k"],
+        all_22["hcp_co_12_z"],
+        all_22["hcp_co_12_a90"],
+        all_22["co_hse_soc_mag_q1"],
+        all_22["si_hse_soc_6k"],
+        all_22["si_hse_us_col"],
+        all_22["yco5_6_z"],
+    ]
+    batch: list[DFTSystem] = []
+    for i in range(n_systems):
+        t = templates[i % len(templates)]
+        batch.append(
+            DFTSystem(
+                name=f"{t.name}_b{i:03d}",
+                input_text=t.input_text,
+                program=t.program,
+                pseudo_dir=t.pseudo_dir,
+                estimated_cost=t.estimated_cost,
+                group=t.group,
+                metadata={"template": t.name, "batch_idx": i},
+            )
+        )
+    return batch
+
+
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Benchmark Quantum-VYVANSE multi-system GPU batching on all 22 systems.")
+    ap = argparse.ArgumentParser(description="Benchmark Quantum-VYVANSE multi-system GPU batching.")
     ap.add_argument("--qe-bin-dir", type=Path, default=Path("/opt/qe-vyvanse/bin"))
     ap.add_argument("--work-dir", type=Path, default=REPO_ROOT / "work" / "bench_22")
+    ap.add_argument("--suite", choices=("22", "throughput"), default="22")
+    ap.add_argument("--n-systems", type=int, default=64, help="System count for --suite throughput")
     ap.add_argument("--mode", choices=("sequential", "inflight", "binning", "both"), default="both")
-    ap.add_argument("--max-concurrent", type=int, default=6)
+    ap.add_argument("--gpus", default="", help="Optional comma-separated GPU indices (default: all GPUs)")
+    ap.add_argument("--max-concurrent", type=int, default=None, help="Per-GPU concurrency cap (default: TorchSim auto)")
     ap.add_argument("--max-vram-frac", type=float, default=0.85)
     ap.add_argument("--no-mps", action="store_true")
-    ap.add_argument("--direct-launch", action="store_true")
+    ap.add_argument("--no-direct-launch", action="store_true")
+    ap.add_argument("--no-persistent", action="store_true")
+    ap.add_argument("--warmup", action="store_true", help="Pre-warm persistent worker pool before timing batch")
     ap.add_argument("--no-tail-boost", action="store_true")
     ap.add_argument("--only", default="", help="Optional comma-separated subset of system names")
     ap.add_argument("--out", type=Path, default=REPO_ROOT / "results" / "vyvanse_multi_system_22.json")
     args = ap.parse_args()
 
-    systems = build_22_systems()
-    if args.only.strip():
-        wanted = {x.strip() for x in args.only.split(",") if x.strip()}
-        # Auto-include dependencies if requested
-        deps = {s.depends_on for s in systems if s.name in wanted and s.depends_on}
-        wanted |= deps
-        systems = [s for s in systems if s.name in wanted]
+    if args.suite == "throughput":
+        systems = build_throughput_suite(args.n_systems)
+    else:
+        systems = build_22_systems()
+        if args.only.strip():
+            wanted = {x.strip() for x in args.only.split(",") if x.strip()}
+            deps = {s.depends_on for s in systems if s.name in wanted and s.depends_on}
+            wanted |= deps
+            systems = [s for s in systems if s.name in wanted]
+
+    gpu_ids = [int(x.strip()) for x in args.gpus.split(",") if x.strip()] if args.gpus.strip() else None
 
     base_cfg = BatchConfig(
         qe_bin_dir=args.qe_bin_dir,
         work_dir=args.work_dir,
+        gpu_ids=gpu_ids,
         max_concurrent_per_gpu=args.max_concurrent,
         max_vram_fraction=args.max_vram_frac,
         use_mps=not args.no_mps,
-        direct_launch=args.direct_launch,
+        direct_launch=not args.no_direct_launch,
+        persistent_workers=not args.no_persistent,
         enable_tail_boost=not args.no_tail_boost,
         verbose=True,
     )
 
     report: dict[str, object] = {
+        "suite": args.suite,
         "n_benchmark_systems": sum(1 for s in systems if s.group != "prereq"),
         "n_total_jobs_with_prereq": len(systems),
         "system_names": [s.name for s in systems],
@@ -662,9 +736,11 @@ def main() -> None:
         seq_cfg = BatchConfig(
             qe_bin_dir=base_cfg.qe_bin_dir,
             work_dir=args.work_dir / "sequential",
+            gpu_ids=gpu_ids[:1] if gpu_ids else None,
             max_concurrent_per_gpu=1,
             use_mps=False,
-            direct_launch=base_cfg.direct_launch,
+            direct_launch=False,
+            persistent_workers=False,
             enable_tail_boost=False,
             verbose=True,
         )
@@ -679,23 +755,38 @@ def main() -> None:
 
     if args.mode in ("inflight", "binning", "both"):
         strat = "binning" if args.mode == "binning" else "inflight"
-        print(f"\n=== Running MULTI-SYSTEM {strat.upper()} ({len(systems)} jobs, max_conc={args.max_concurrent}) ===", flush=True)
+        conc_label = str(args.max_concurrent) if args.max_concurrent is not None else "auto"
+        print(
+            f"\n=== Running MULTI-SYSTEM {strat.upper()} ({len(systems)} jobs, max_conc={conc_label}, "
+            f"persistent={base_cfg.persistent_workers}, gpus={gpu_ids or 'all'}) ===",
+            flush=True,
+        )
         par_cfg = BatchConfig(
             qe_bin_dir=base_cfg.qe_bin_dir,
             work_dir=args.work_dir / strat,
+            gpu_ids=gpu_ids,
             max_concurrent_per_gpu=args.max_concurrent,
             max_vram_fraction=args.max_vram_frac,
             use_mps=not args.no_mps,
-            direct_launch=args.direct_launch,
+            direct_launch=not args.no_direct_launch,
+            persistent_workers=not args.no_persistent,
             enable_tail_boost=not args.no_tail_boost,
             strategy=strat,
             verbose=True,
         )
-        par_summary = run_batch(systems, par_cfg)
+        if args.warmup and strat == "inflight":
+            with InFlightDFTBatcher(par_cfg) as batcher:
+                boot_s = batcher.warmup(systems=systems)
+                print(f"Pre-warmed persistent GPU worker pool in {boot_s:.2f}s", flush=True)
+                par_summary = batcher.run(systems)
+                par_summary.worker_boot_s = round(boot_s, 4)
+        else:
+            par_summary = run_batch(systems, par_cfg)
         report[strat] = summary_to_dict(par_summary)
         print(
             f"{strat.upper()} DONE: {par_summary.n_succeeded}/{par_summary.n_systems} converged in "
-            f"{par_summary.total_wall_s:.2f}s (max_active={par_summary.max_concurrent_active}) | "
+            f"{par_summary.total_wall_s:.2f}s (max_active={par_summary.max_concurrent_active}, "
+            f"{par_summary.throughput_sys_per_s:.2f} sys/s) | "
             f"mean GPU util={par_summary.telemetry.mean_gpu_util_pct} | "
             f"peak VRAM={par_summary.telemetry.peak_vram_mb} MiB",
             flush=True,
@@ -706,9 +797,12 @@ def main() -> None:
         report["comparison"] = parity
         print(
             f"\n=== COMPARISON ===\n"
-            f"  Sequential wall: {parity['seq_total_wall_s']:.2f} s\n"
-            f"  Parallel wall:   {parity['par_total_wall_s']:.2f} s\n"
-            f"  End-to-end speedup: {parity['speedup_vs_sequential']:.2f}x\n"
+            f"  Sequential wall: {parity['seq_total_wall_s']:.2f} s "
+            f"(geomean/sys={parity['geomean_seq_wall_s']:.2f} s)\n"
+            f"  Parallel wall:   {parity['par_total_wall_s']:.2f} s "
+            f"(geomean/sys={parity['geomean_par_wall_s']:.2f} s)\n"
+            f"  End-to-end speedup: {parity['speedup_vs_sequential']:.2f}x | "
+            f"Geomean effective speedup: {parity['geomean_effective_speedup']:.2f}x\n"
             f"  All converged & parity PASS: {parity['all_pass']} "
             f"(max |dE| = {parity['max_abs_dE_ry']:.2e} Ry, max |dfreq| = {parity['max_abs_dfreq_cm1']:.4f} cm^-1)",
             flush=True,

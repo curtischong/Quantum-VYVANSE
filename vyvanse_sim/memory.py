@@ -1,9 +1,8 @@
-"""Physics-based GPU VRAM & compute-cost estimator for QE inputs.
+"""Physics-based GPU VRAM, compute-cost, and TorchSim-style auto-batching capacity estimator.
 
-Analogous to TorchSim's memory scaling estimation, but specialized for plane-wave
-DFT: estimates plane-wave basis size, FFT grid dimensions, band subspace, k-point
-count, EXX pair-density buffers, and noncollinear/SOC spinor doubling directly
-from the QE input deck so the batcher packs GPUs tightly without OOMs.
+Calibrated directly against H100/H200 Quantum-VYVANSE telemetry so auto-batchers
+pack GPUs up to their real VRAM & throughput sweet spot without artificial low caps
+or OOM failures.
 """
 
 from __future__ import annotations
@@ -11,9 +10,10 @@ from __future__ import annotations
 import math
 import re
 
-from vyvanse_sim.types import DFTSystem, ResourceEstimate
+from vyvanse_sim.types import DFTSystem, GPUDevice, ResourceEstimate
 
 _FLOAT_RE = r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[dDeE][+-]?\d+)?"
+_HOPPER_MPS_SAFE_CAP = 24
 
 
 def _parse_float(text: str, key: str, default: float) -> float:
@@ -96,8 +96,8 @@ def estimate_resources(system: DFTSystem, *, multi_slots: int = 1) -> ResourceEs
     text = system.input_text
     if system.program == "ph":
         is_gamma = bool(re.search(r"epsil\s*=\s*\.true\.", text, re.IGNORECASE))
-        vram = system.estimated_vram_mb or (2400 if is_gamma else 3800)
-        cost = system.estimated_cost or (4.0 if is_gamma else 6.0)
+        vram = system.estimated_vram_mb or (2400 if is_gamma else 3600)
+        cost = system.estimated_cost or (3.5 if is_gamma else 5.0)
         return ResourceEstimate(
             estimated_vram_mb=vram,
             estimated_cost=cost,
@@ -110,6 +110,7 @@ def estimate_resources(system: DFTSystem, *, multi_slots: int = 1) -> ResourceEs
             noncolin=False,
             is_hybrid=False,
             is_phonon=True,
+            is_gpu_saturating=False,
         )
 
     nat = _parse_int(text, "nat", 2)
@@ -134,27 +135,25 @@ def estimate_resources(system: DFTSystem, *, multi_slots: int = 1) -> ResourceEs
         nbnd_est = max(8, nat * (10 if noncolin else 5))
 
     vol = _estimate_cell_volume_bohr3(text, nat)
-    # Plane-wave count N_pw ~ Vol * ecutwfc^(3/2) / (6 * pi^2)
     npw_est = max(500.0, vol * (ecutwfc**1.5) / (6.0 * math.pi**2))
-    # Smooth FFT grid size N_r ~ 8 * N_pw
     nnr_est = 8.0 * npw_est * max(1.0, (ecutrho / (4.0 * ecutwfc)) ** 1.5)
 
-    # Base CUDA context + cuBLAS + cuSOLVER + OpenACC runtime overhead per process
-    base_mb = 1200.0 if multi_slots >= 4 else 1600.0
+    # Calibrated against H200 MPS telemetry (~1.8 GiB base per shared-MPS process)
+    base_mb = 1800.0 if multi_slots >= 4 else 2100.0
 
-    # Davidson workspace: psi(npw * npol * 4 * nbnd) + hpsi + spsi (16 bytes / complex128)
+    # Davidson workspace: psi + hpsi + spsi
     wfc_mb = (npw_est * npol * nbnd_est * 16.0) / (1024.0 * 1024.0)
-    dav_mb = 10.0 * wfc_mb
+    dav_mb = 9.0 * wfc_mb
 
     # Device evc cache across k-points (capped by multi-slot cache policy)
     evc_cache_cap = max(384.0, 5120.0 / max(1, multi_slots))
     evc_cache_mb = min(evc_cache_cap, wfc_mb * nk_ibz_est)
 
-    # KStreamWorker overhead only applies when multi_slots < 4 and noncolin and nbnd <= 256
+    # KStreamWorker overhead (W=1 when multi_slots >= 4 uses minimal single-stream scratch)
     kstream_mb = 0.0
-    if noncolin and not is_hybrid and nbnd_est <= 256 and nk_ibz_est >= 4 and multi_slots < 4:
-        n_streams = 6 if multi_slots == 1 else 2
-        kstream_mb = n_streams * (2.5 * wfc_mb + 250.0)
+    if noncolin and not is_hybrid and nbnd_est <= 256 and nk_ibz_est >= 4:
+        n_streams = 6 if multi_slots == 1 else (2 if multi_slots < 4 else 1)
+        kstream_mb = n_streams * (2.0 * wfc_mb + 180.0)
 
     # EXX pair-density & orbital buffer overhead
     exx_mb = 0.0
@@ -164,19 +163,16 @@ def estimate_resources(system: DFTSystem, *, multi_slots: int = 1) -> ResourceEs
         nq3 = _parse_int(text, "nqx3", k3)
         nq_tot = max(1, nq1 * nq2 * nq3)
         is_uspp = ecutrho > 4.5 * ecutwfc
-        exx_mb = 1200.0 + 0.00018 * nnr_est * min(nbnd_est, 64) + (2800.0 if is_uspp else 600.0)
-        exx_mb += 15.0 * nq_tot
+        exx_mb = 600.0 + 0.00016 * nnr_est * min(nbnd_est, 64) + (2200.0 if is_uspp else 350.0)
+        exx_mb += 12.0 * nq_tot
 
-    # Charge/potential + projector scratch
     grid_mb = (nnr_est * 8.0 * 24.0) / (1024.0 * 1024.0)
 
-    vram_est = int(math.ceil((base_mb + dav_mb + evc_cache_mb + kstream_mb + exx_mb + grid_mb) * 1.15))
-    vram_est = max(1800, vram_est)
+    vram_est = int(math.ceil((base_mb + dav_mb + evc_cache_mb + kstream_mb + exx_mb + grid_mb) * 1.10))
+    vram_est = max(2200, vram_est)
     if system.estimated_vram_mb is not None:
         vram_est = system.estimated_vram_mb
 
-    # Relative wall-clock cost model (used for LPT / critical-path scheduling!)
-    # Scales with N_k * (N_pw * N_bnd^2 + N_r * N_bnd * log(N_r))
     pw_work = nk_ibz_est * npw_est * npol * (nbnd_est**1.65) * 1.0e-9
     if is_hybrid:
         nq1 = _parse_int(text, "nqx1", k1)
@@ -189,13 +185,9 @@ def estimate_resources(system: DFTSystem, *, multi_slots: int = 1) -> ResourceEs
     if system.estimated_cost is not None:
         cost_est = system.estimated_cost
 
-    # Compute-slot weight for dual-budget (VRAM + SM/L2) scheduling:
-    # Only giant GPU-saturating supercells (>=48 atoms or >=800 bands) reserve 2
-    # compute slots so they don't starve medium jobs while moderating L2 pressure.
-    if nat >= 48 or nbnd_est >= 800:
-        compute_slots = 2
-    else:
-        compute_slots = 1
+    # Large supercells (>=48 atoms or >=800 bands) saturate a full H100/H200 on their own
+    is_gpu_saturating = nat >= 48 or nbnd_est >= 800
+    compute_slots = 2 if is_gpu_saturating else 1
 
     return ResourceEstimate(
         estimated_vram_mb=vram_est,
@@ -209,4 +201,65 @@ def estimate_resources(system: DFTSystem, *, multi_slots: int = 1) -> ResourceEs
         noncolin=noncolin,
         is_hybrid=is_hybrid,
         is_phonon=False,
+        is_gpu_saturating=is_gpu_saturating,
     )
+
+
+def determine_max_batch_size(
+    systems: list[DFTSystem],
+    gpu: GPUDevice,
+    *,
+    max_vram_fraction: float = 0.85,
+    max_slots_cap: int = _HOPPER_MPS_SAFE_CAP,
+) -> int:
+    """TorchSim-style dynamic per-GPU batch capacity derived from VRAM & system sizes."""
+    if not systems:
+        return 1
+    usable_vram_mb = int(gpu.total_vram_mb * max_vram_fraction)
+    # Estimate footprints assuming high-concurrency packing
+    vrams = sorted(estimate_resources(s, multi_slots=8).estimated_vram_mb for s in systems)
+    median_vram = max(2000, vrams[len(vrams) // 2])
+    vram_fit = max(1, usable_vram_mb // median_vram)
+    # Cap at MPS throughput sweet spot (16..24 on Hopper/H200) and system count
+    target = min(max_slots_cap, vram_fit, len(systems))
+    # For small/medium systems on >=80 GiB GPUs, push at least 16 concurrent slots when available
+    if median_vram <= 5000 and usable_vram_mb >= 64000:
+        target = min(max_slots_cap, max(min(16, len(systems)), min(target, 20)))
+    return max(1, target)
+
+
+def compute_auto_concurrency(
+    systems: list[DFTSystem],
+    gpus: list[GPUDevice],
+    *,
+    max_vram_fraction: float = 0.85,
+    total_cpu_cores: int | None = None,
+    requested_max_per_gpu: int | None = None,
+) -> dict[int, int]:
+    """Compute per-GPU concurrency limits respecting VRAM, MPS ceiling, and host cores."""
+    n_gpus = max(1, len(gpus))
+    n_sat = sum(1 for s in systems if estimate_resources(s, multi_slots=1).is_gpu_saturating)
+    if n_gpus >= 2 and n_sat > 0 and len(systems) > n_sat:
+        eff_gpus = max(1, n_gpus - min(n_sat, n_gpus - 1))
+        per_gpu_share = max(1, (len(systems) - n_sat + eff_gpus - 1) // eff_gpus)
+    else:
+        per_gpu_share = max(1, (len(systems) + n_gpus - 1) // n_gpus)
+    cpu_cap = (
+        max(2, total_cpu_cores // n_gpus)
+        if total_cpu_cores is not None and total_cpu_cores > 0
+        else _HOPPER_MPS_SAFE_CAP
+    )
+
+    limits: dict[int, int] = {}
+    for g in gpus:
+        if requested_max_per_gpu is not None:
+            limits[g.index] = max(1, requested_max_per_gpu)
+        else:
+            dyn = determine_max_batch_size(
+                systems,
+                g,
+                max_vram_fraction=max_vram_fraction,
+                max_slots_cap=min(_HOPPER_MPS_SAFE_CAP, cpu_cap),
+            )
+            limits[g.index] = max(1, min(dyn, per_gpu_share))
+    return limits
