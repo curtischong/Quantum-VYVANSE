@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Sequence
 
 from vyvanse_sim.gpu import discover_gpus
-from vyvanse_sim.tensor_batcher import MultiGPUTensorPool, TensorBatchedDFT
+from vyvanse_sim.tensor_batcher import MAX_FFT_GROWTH, MultiGPUTensorPool, TensorBatchedDFT
 from vyvanse_sim.types import BatchSummary, DFTSystem
 
 
@@ -17,12 +17,17 @@ def run_tensor_batch(
     gpu_ids: Sequence[int] | None = None,
     batch_width_per_gpu: int | None = None,
     max_scf_iter: int = 100,
+    max_fft_growth: float = MAX_FFT_GROWTH,
     qe_bin_dir: Path = Path("/opt/qe-vyvanse/bin"),
 ) -> BatchSummary:
     """Run DFT / Hybrid EXX / Phonon DFPT systems via true `[B, ...]` GPU tensor batching.
 
     Uses ONE CUDA context per GPU (ZERO MPS). When multiple GPUs are specified or
     auto-discovered, shards shape-compatible SCF buckets and phonon q-points across all GPUs.
+
+    Cells whose FFT grids differ slightly are solved on one common, larger grid, so an energy can shift
+    by the usual FFT-grid error depending on its batch partners. `max_fft_growth` caps the growth in
+    grid points; set it to 1.0 (or `nr1`... in the deck) to keep each cell's own grid.
     """
     ids = list(gpu_ids) if gpu_ids is not None else [g.index for g in discover_gpus()]
     if len(ids) <= 1:
@@ -32,12 +37,14 @@ def run_tensor_batch(
                 systems,
                 batch_width=batch_width_per_gpu,
                 max_scf_iter=max_scf_iter,
+                max_fft_growth=max_fft_growth,
             )
     with MultiGPUTensorPool(ids, qe_bin_dir=qe_bin_dir) as pool:
         return pool.run_systems(
             systems,
             batch_width_per_gpu=batch_width_per_gpu,
             max_scf_iter=max_scf_iter,
+            max_fft_growth=max_fft_growth,
         )
 
 

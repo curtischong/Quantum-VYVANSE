@@ -11,6 +11,7 @@ Covers ALL physics modes natively in true `[B, ...]` GPU tensors (ZERO MPS):
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 try:
@@ -31,11 +32,15 @@ if str(REPO_ROOT) not in sys.path:
 from vyvanse_sim.gpu import discover_gpus
 from vyvanse_sim.runners import run_perturbed_batch, run_phonon_batch, run_tensor_batch
 from vyvanse_sim.tensor_batcher import (
+    MAX_FFT_GROWTH,
+    ExportedSystem,
     MultiGPUTensorPool,
     TensorBatchedDFT,
     VYV1Header,
     _fast_check_pw_eligible,
     choose_batch_width,
+    make_buckets,
+    padded_header,
 )
 from vyvanse_sim.types import DFTSystem
 
@@ -173,8 +178,8 @@ K_POINTS (automatic)
     )
 
 
-def test_header_bucket_key_and_auto_batch_width() -> None:
-    hdr = VYV1Header(
+def _make_header() -> VYV1Header:
+    return VYV1Header(
         nr1=24, nr2=24, nr3=24, nnr=13824,
         nr1s=24, nr2s=24, nr3s=24, nnr_s=13824,
         ngm=4500, ngms=4500, gstart=2, ngl=400,
@@ -190,6 +195,10 @@ def test_header_bucket_key_and_auto_batch_width() -> None:
         at=(-0.5, 0.0, 0.5, 0.0, 0.5, 0.5, -0.5, 0.5, 0.0),
         ityp=(0, 0),
     )
+
+
+def test_header_bucket_key_and_auto_batch_width() -> None:
+    hdr = _make_header()
     assert hdr.is_supported
     assert hdr.unsupported_reason == ""
     assert hdr.estimate_per_slot_bytes() > 0
@@ -205,6 +214,31 @@ def test_header_bucket_key_and_auto_batch_width() -> None:
     hdr_gam = VYV1Header(**{**hdr.__dict__, "gamma_only": 1})
     assert not hdr_gam.is_supported
     assert "gamma_only" in hdr_gam.unsupported_reason
+
+    # Strained cells share a bucket (padded to the largest extents) unless they are hybrid
+    strain = {"alat": 10.4, "ngm": 4700, "npwx": 365, "nks": 8, "nsym": 48}
+    hdr_strained = replace(hdr, **strain)
+    assert hdr_strained.bucket_key == hdr.bucket_key
+    assert replace(hdr_hse, **strain).bucket_key != hdr_hse.bucket_key
+    pad = padded_header([hdr, hdr_strained])
+    assert (pad.ngm, pad.npwx, pad.nks, pad.nsym) == (4700, 365, 27, 48)
+
+
+def test_common_fft_box_bucketing() -> None:
+    def cells(n: int, nr: int, text: str = "") -> list[ExportedSystem]:
+        box = {f"nr{i}{s}": nr for i in (1, 2, 3) for s in ("", "s")}
+        hdr = replace(_make_header(), **box)
+        return [ExportedSystem(i, DFTSystem(name=f"{nr}_{i}", input_text=text), Path("x"), hdr) for i in range(n)]
+
+    def layout(entries: list[ExportedSystem], growth: float = MAX_FFT_GROWTH) -> list[tuple[int, int]]:
+        return [(b.header.nr1, len(b.entries)) for b in make_buckets(entries, growth)]
+
+    assert layout(cells(2, 24) + cells(1, 27)) == [(27, 3)]
+    assert layout(cells(2, 24) + cells(1, 27), growth=1.0) == [(27, 1), (24, 2)]
+    assert layout(cells(2, 24) + cells(1, 36)) == [(36, 1), (24, 2)]
+    # A well-filled box stays put, and so does a deck that sets its own grid
+    assert layout(cells(16, 24) + cells(1, 27)) == [(27, 1), (24, 16)]
+    assert layout(cells(1, 24, "nr1 = 24") + cells(1, 27)) == [(24, 1), (27, 1)]
 
 
 def test_fast_pw_eligibility_filter() -> None:
@@ -262,6 +296,29 @@ def test_nc_scf_single_and_multi_gpu_parity() -> None:
     for r_ref, r_sys in zip(sum_1g.results[:4], sum_sys.results):
         assert r_ref.free_energy_ry is not None and r_sys.free_energy_ry is not None
         assert abs(r_ref.free_energy_ry - r_sys.free_energy_ry) < 1e-8
+
+
+def test_mixed_lattice_batch_parity() -> None:
+    """Cells with different lattices, k-meshes and FFT boxes share one batch and match solo runs."""
+    gpus = discover_gpus()
+    if not gpus:
+        _skip("No NVIDIA GPUs available")
+
+    systems = [
+        DFTSystem(
+            name=f"si_{alat}",
+            pseudo_dir=QE_PSEUDO,
+            input_text=_make_si_nc_template((k, k, k)).input_text.replace("10.26,", f"{alat},"),
+        )
+        for alat, k in [(9.8, 3), (10.26, 2), (10.4, 3)]  # 9.8 has a smaller FFT box
+    ]
+    with TensorBatchedDFT(gpu_id=gpus[0].index) as eng:
+        batched = eng.run_systems(systems)
+        solo = [eng.run_systems([s]).results[0] for s in systems]
+    assert batched.strategy == "tensor_batched_B3"
+    for rb, rs in zip(batched.results, solo):
+        assert rb.converged and rs.converged
+        assert abs(rb.free_energy_ry - rs.free_energy_ry) < 1e-8
 
 
 def test_uspp_doublegrid_and_soc_batched() -> None:
