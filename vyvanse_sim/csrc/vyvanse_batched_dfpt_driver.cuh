@@ -218,7 +218,7 @@
                 (int*)d_active.ptr, (int*)d_lsign.ptr, (double*)d_ux.ptr,
                 (double*)d_omega.ptr, (double*)d_tpiba.ptr, (double*)d_tpiba2.ptr,
                 df_g, df_gg, df_g_idx3d, df_rho_core, (double2*)d_rhog_core.ptr,
-                df_rho_r, df_rho_g, vhxc_tmp, eh_tmp, et_tmp, tmpl.iexch, tmpl.igcx, 0.0, 0.0, nullptr);
+                df_rho_r, df_rho_g, vhxc_tmp, eh_tmp, et_tmp, tmpl.iexch, tmpl.icorr, tmpl.igcx, 0.0, 0.0, nullptr);
             // Save V_xc (vhxc - vh) for dynmatcc if NLCC!
             std::vector<double> vl_h(nnr), vhxc_h(nnr), veff_h(nnr);
             CUDA_CHECK(cudaMemcpy(vl_h.data(), df_vltot, (size_t)nnr * sizeof(double), cudaMemcpyDeviceToHost));

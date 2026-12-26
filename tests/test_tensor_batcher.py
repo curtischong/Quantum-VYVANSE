@@ -30,17 +30,20 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from vyvanse_sim.gpu import discover_gpus
+from vyvanse_sim.relax import run_relax_batch
 from vyvanse_sim.runners import run_perturbed_batch, run_phonon_batch, run_tensor_batch
 from vyvanse_sim.tensor_batcher import (
     MAX_FFT_GROWTH,
     ExportedSystem,
     MultiGPUTensorPool,
+    SystemBucket,
     TensorBatchedDFT,
     VYV1Header,
     _fast_check_pw_eligible,
     choose_batch_width,
     make_buckets,
     padded_header,
+    shard_buckets,
 )
 from vyvanse_sim.types import DFTSystem
 
@@ -215,6 +218,12 @@ def test_header_bucket_key_and_auto_batch_width() -> None:
     assert not hdr_gam.is_supported
     assert "gamma_only" in hdr_gam.unsupported_reason
 
+    # PZ correlation has no kernel; HF (no correlation) does
+    assert "icorr=1" in replace(hdr, icorr=1, igcx=0, igcc=0).unsupported_reason
+    assert replace(hdr, is_hybrid=1, iexch=5, icorr=0, igcx=0, igcc=0).is_supported
+    # Hybrids share a bucket only when their whole EXX setup matches
+    assert replace(hdr_hse, exx_digest="a").bucket_key != replace(hdr_hse, exx_digest="b").bucket_key
+
     # Strained cells share a bucket (padded to the largest extents) unless they are hybrid
     strain = {"alat": 10.4, "ngm": 4700, "npwx": 365, "nks": 8, "nsym": 48}
     hdr_strained = replace(hdr, **strain)
@@ -239,6 +248,16 @@ def test_common_fft_box_bucketing() -> None:
     # A well-filled box stays put, and so does a deck that sets its own grid
     assert layout(cells(16, 24) + cells(1, 27)) == [(27, 1), (24, 16)]
     assert layout(cells(1, 24, "nr1 = 24") + cells(1, 27)) == [(24, 1), (27, 1)]
+
+
+def test_shard_buckets_covers_every_system_once() -> None:
+    def bucket(ids: range, hdr: VYV1Header) -> SystemBucket:
+        return SystemBucket(hdr, tuple(ExportedSystem(i, DFTSystem(name=str(i), input_text=""), Path("x"), hdr) for i in ids))
+
+    small = _make_header()
+    shards = shard_buckets([bucket(range(2), small), bucket(range(2, 11), replace(small, nbnd=80))], n_gpus=4)
+    assert [len(s.entries) for s in shards] == [3, 2, 2, 2, 2]
+    assert sorted(e.index for s in shards for e in s.entries) == list(range(11))
 
 
 def test_fast_pw_eligibility_filter() -> None:
@@ -400,6 +419,132 @@ def test_hybrid_exx_batched_parity() -> None:
     assert e_disp > e_eq
 
 
+def test_mixed_functional_batch_matches_pw() -> None:
+    """Hybrids with different EXX settings, HF and PBE in one call each match a standalone pw.x run."""
+    gpus = discover_gpus()
+    if not gpus:
+        _skip("No NVIDIA GPUs available")
+
+    q1 = "nqx1 = 1, nqx2 = 1, nqx3 = 1,"
+    q2 = "nqx1 = 2, nqx2 = 2, nqx3 = 2,"
+    pw_ref = {  # settings -> pw.x total energy (Ry)
+        f"input_dft = 'hse', {q1}": -16.54530969,
+        f"input_dft = 'hse', exx_fraction = 0.10, {q1}": -16.65813696,
+        f"input_dft = 'hse', screening_parameter = 0.20, {q1}": -16.55051701,
+        f"input_dft = 'hse', {q2}": -16.48320279,
+        f"input_dft = 'pbe0', {q1}": -16.50928777,
+        f"input_dft = 'hf', {q1}": -15.11979149,
+        "": -16.73415223,
+    }
+    base = _make_si_nc_template((2, 2, 2)).input_text.replace(
+        "ecutwfc = 40.0, ecutrho = 160.0,", "ecutwfc = 20.0, ecutrho = 80.0, occupations = 'fixed',"
+    )
+    systems = [
+        DFTSystem(
+            name=f"s{i}", pseudo_dir=QE_PSEUDO,
+            input_text=base.replace("nosym = .true., noinv = .true.,", settings),
+        )
+        for i, settings in enumerate(pw_ref)
+    ]
+    with TensorBatchedDFT(gpu_id=gpus[0].index) as eng:
+        results = eng.run_systems(systems).results
+    for r, e_ref in zip(results, pw_ref.values()):
+        assert abs(r.free_energy_ry - e_ref) < 1e-6
+
+
+def test_ultrasoft_noncollinear_matches_pw() -> None:
+    """A tilted 4 muB ultrasoft O2 moment reaches the pw.x energy (needs deeq_nc rebuilt each iteration)."""
+    gpus = discover_gpus()
+    if not gpus:
+        _skip("No NVIDIA GPUs available")
+
+    o2 = DFTSystem(
+        name="o2_us_nc",
+        pseudo_dir=QE_PSEUDO,
+        input_text=f"""&CONTROL
+  calculation = 'scf', prefix = 'o2', outdir = './out', pseudo_dir = '{QE_PSEUDO}', disk_io = 'none',
+/
+&SYSTEM
+  ibrav = 1, celldm(1) = 7.0, nat = 2, ntyp = 1, input_dft = 'sla+pw', ecutwfc = 25.0, ecutrho = 200.0,
+  noncolin = .true., starting_magnetization(1) = 0.6, angle1(1) = 40.0, angle2(1) = 25.0,
+  occupations = 'smearing', smearing = 'mv', degauss = 0.02, nbnd = 24,
+/
+&ELECTRONS
+  conv_thr = 1.0d-10, mixing_beta = 0.3,
+/
+ATOMIC_SPECIES
+  O 16.0 O_US.van
+ATOMIC_POSITIONS alat
+  O 0.00 0.00 0.00
+  O 0.52 0.47 0.50
+K_POINTS automatic
+  2 2 2 0 0 0
+""",
+    )
+    with TensorBatchedDFT(gpu_id=gpus[0].index) as eng:
+        res = eng.run_systems([o2]).results[0]
+    assert abs(res.free_energy_ry - (-63.11234363)) < 1e-6
+
+
+def _force_decks() -> tuple[DFTSystem, list[list[list[float]]], list[DFTSystem]]:
+    """Displaced NC template with its positions, then USPP (symmetric) and two other NC lattices."""
+    nc = _make_si_nc_template()
+    disps = [[[0.0, 0.0, 0.0], tau2] for tau2 in ([0.27, 0.24, 0.26], [0.26, 0.25, 0.24], [0.25, 0.26, 0.27])]
+    displaced = nc.input_text.replace("Si 0.25 0.25 0.25", "Si 0.27 0.24 0.26")
+    systems = [
+        replace(_make_si_uspp_template(), name="uspp",
+                input_text=_make_si_uspp_template().input_text.replace("Si 0.25 0.25 0.25", "Si 0.25 0.25 0.27")),
+        DFTSystem(name="nc_9.8", pseudo_dir=QE_PSEUDO, input_text=displaced.replace("10.26,", "9.8,")),
+        DFTSystem(name="nc_10.4", pseudo_dir=QE_PSEUDO, input_text=displaced.replace("10.26,", "10.4,")),
+    ]
+    return nc, disps, systems
+
+
+def test_batched_forces_match_pw() -> None:
+    """Forces of perturbed, ultrasoft and mixed-lattice batches match pw.x with tprnfor (atom 1, Ry/bohr)."""
+    gpus = discover_gpus()
+    if not gpus:
+        _skip("No NVIDIA GPUs available")
+
+    pw_ref = [
+        (+0.06734506, -0.04064723, +0.04064732),
+        (+0.03159926, +0.00427753, -0.03159931),
+        (-0.00857645, +0.03192882, +0.06280062),
+        (+0.00000000, +0.00000000, +0.05836048),
+        (+0.08372799, -0.05109458, +0.05109457),
+        (+0.06315538, -0.03795774, +0.03795766),
+    ]
+    nc, disps, systems = _force_decks()
+    with TensorBatchedDFT(gpu_id=gpus[0].index) as eng:
+        results = eng.run_perturbed(nc, tau_batch_alat=disps, batch_width=2, forces=True).results
+        results += eng.run_systems(systems, forces=True).results
+    for r, f_ref in zip(results, pw_ref):
+        assert r.forces_ry_bohr is not None
+        assert max(abs(a - b) for a, b in zip(r.forces_ry_bohr[0], f_ref)) < 5e-6
+        assert max(abs(a + b) for a, b in zip(r.forces_ry_bohr[0], r.forces_ry_bohr[1])) < 1e-12
+
+
+def test_batched_relax_recovers_diamond() -> None:
+    """Displaced cells with different lattices relax together back to the diamond geometry."""
+    gpus = discover_gpus()
+    if not gpus:
+        _skip("No NVIDIA GPUs available")
+
+    base = _make_si_nc_template().input_text.replace("calculation = 'scf',", "calculation = 'relax', forc_conv_thr = 1.0d-4,")
+    systems = [
+        DFTSystem(
+            name=f"relax_{alat}", pseudo_dir=QE_PSEUDO,
+            input_text=base.replace("10.26,", f"{alat},").replace("Si 0.25 0.25 0.25", f"Si {tau2}"),
+        )
+        for alat, tau2 in [(10.26, "0.27 0.24 0.26"), (10.4, "0.22 0.26 0.25")]
+    ]
+    with TensorBatchedDFT(gpu_id=gpus[0].index) as eng:
+        results = run_relax_batch(systems, eng)
+    for r in results:
+        assert r.converged and r.positions_alat is not None
+        assert max(abs(b - a - 0.25) for a, b in zip(*r.positions_alat)) < 1e-3
+
+
 def test_phonon_dfpt_and_multi_gpu_parity() -> None:
     """Verify batched USPP+double-grid+NLCC phonon DFPT + epsil parity & 4-GPU scaling."""
     gpus = discover_gpus()
@@ -426,18 +571,17 @@ def test_phonon_dfpt_and_multi_gpu_parity() -> None:
     assert s_dag.n_succeeded == 3
     res_map = {r.name: r for r in s_dag.results}
 
-    # Exact QE si_ph_gamma parity: eps_inf = 24.832658948, optical = 519.3106 cm^-1
+    # ph.x references converged with tr2_ph = 1e-22 (at 1e-14 ph.x is still 0.05 cm^-1 off at Gamma)
     r_g = res_map["si_ph_gamma"]
     assert r_g.eps_inf is not None
-    assert abs(r_g.eps_inf - 24.832658948) < 1e-3
+    assert abs(r_g.eps_inf - 24.832636434) < 1e-3
     assert r_g.freqs_cm1 is not None
-    assert max(abs(w - 519.310602) for w in r_g.freqs_cm1[3:]) < 0.1
+    assert max(abs(w - 519.35943) for w in r_g.freqs_cm1[3:]) < 0.01
 
-    # Exact QE si_ph_q parity across all 6 modes
-    qe_q = [106.700823, 122.813263, 192.630339, 484.28575, 490.708256, 496.428947]
+    qe_q = [106.70908, 122.82175, 192.65830, 484.28515, 490.70983, 496.43376]
     r_q = res_map["si_ph_q"]
     assert r_q.freqs_cm1 is not None
-    assert max(abs(a - b) for a, b in zip(r_q.freqs_cm1, qe_q)) < 0.1
+    assert max(abs(a - b) for a, b in zip(r_q.freqs_cm1, qe_q)) < 0.01
 
     # Also test run_phonon_batch on multi-GPU pool
     q4 = [(0.0, 0.0, 0.0), (0.25, 0.0, 0.0), (0.5, 0.0, 0.0), (0.3, 0.2, 0.1)]

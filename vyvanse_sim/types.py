@@ -60,6 +60,9 @@ class DFTResult:
     vexx_wall_s: float | None = None
     eps_inf: float | None = None
     freqs_cm1: list[float] | None = None
+    forces_ry_bohr: list[list[float]] | None = None
+    positions_alat: list[list[float]] | None = None
+    relax_steps: int | None = None
     gpu_index: int = 0
     np_ranks: int = 1
     nk_pools: int = 1

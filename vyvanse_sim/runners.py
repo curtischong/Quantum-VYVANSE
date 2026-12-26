@@ -19,6 +19,7 @@ def run_tensor_batch(
     max_scf_iter: int = 100,
     max_fft_growth: float = MAX_FFT_GROWTH,
     qe_bin_dir: Path = Path("/opt/qe-vyvanse/bin"),
+    forces: bool = False,
 ) -> BatchSummary:
     """Run DFT / Hybrid EXX / Phonon DFPT systems via true `[B, ...]` GPU tensor batching.
 
@@ -38,6 +39,7 @@ def run_tensor_batch(
                 batch_width=batch_width_per_gpu,
                 max_scf_iter=max_scf_iter,
                 max_fft_growth=max_fft_growth,
+                forces=forces,
             )
     with MultiGPUTensorPool(ids, qe_bin_dir=qe_bin_dir) as pool:
         return pool.run_systems(
@@ -45,6 +47,7 @@ def run_tensor_batch(
             batch_width_per_gpu=batch_width_per_gpu,
             max_scf_iter=max_scf_iter,
             max_fft_growth=max_fft_growth,
+            forces=forces,
         )
 
 
@@ -60,6 +63,7 @@ def run_perturbed_batch(
     disable_sym_on_disp: bool = True,
     qe_bin_dir: Path = Path("/opt/qe-vyvanse/bin"),
     names: Sequence[str] | None = None,
+    forces: bool = False,
 ) -> BatchSummary:
     """Solve N displaced structures and/or spin rotations from ONE template via `[B, ...]` tensors."""
     ids = list(gpu_ids) if gpu_ids is not None else [g.index for g in discover_gpus()]
@@ -75,6 +79,7 @@ def run_perturbed_batch(
                 max_scf_iter=max_scf_iter,
                 disable_sym_on_disp=disable_sym_on_disp,
                 names=names,
+                forces=forces,
             )
     with MultiGPUTensorPool(ids, qe_bin_dir=qe_bin_dir) as pool:
         return pool.run_perturbed(
@@ -86,6 +91,7 @@ def run_perturbed_batch(
             max_scf_iter=max_scf_iter,
             disable_sym_on_disp=disable_sym_on_disp,
             names=names,
+            forces=forces,
         )
 
 

@@ -33,7 +33,7 @@ import threading
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Sequence
+from typing import BinaryIO, Sequence
 
 from vyvanse_sim.gpu import GPUTelemetryMonitor, discover_gpus
 from vyvanse_sim.qe_env import build_qe_env, discover_nvhpc_env, rewrite_qe_paths
@@ -45,6 +45,26 @@ from vyvanse_sim.types import (
 )
 
 RY_TO_EV = 13.605693122994
+FORCES_VYV_VERSION = 4  # first state-file version that carries the atomic-charge table
+
+# Functionals the CUDA XC kernels implement, as QE (iexch, icorr, igcx, igcc) ids
+SUPPORTED_XC = frozenset({
+    (1, 4, 0, 0),   # LDA (Slater + PW92)
+    (1, 4, 3, 4),   # PBE
+    (1, 4, 10, 8),  # PBEsol
+    (1, 4, 12, 4),  # HSE06
+    (6, 4, 8, 4),   # PBE0
+    (5, 0, 0, 0),   # Hartree-Fock
+})
+
+# pw.x inputs that QE never resets between decks, so a warm process carries them into the next one
+_STICKY_INPUTS = re.compile(
+    r"\b(nqx[123]|exxdiv_treatment|x_gamma_extrapolation|yukawa|ecutvcut|exx_fraction|screening_parameter"
+    r"|ref_alat|sic(?:_\w+)?|sci_[vc]b|pol_type|force_pairing|orbital_resolved|hubbard_v|mc_pbe|mc_xc_order"
+    r"|l_k1_dfpt|k1_\w+|opencore_\w+|tefield2?|vdw_table_name|tqr|tq_smoothing|tbeta_smoothing"
+    r"|startingpot|startingwfc|real_space)\s*(?:\([^)]*\)\s*)?=",
+    re.IGNORECASE,
+)
 
 _LIB_LOCK = threading.Lock()
 _CACHED_LIB: ctypes.CDLL | None = None
@@ -104,6 +124,7 @@ def _load_batched_lib() -> ctypes.CDLL:
             ctypes.POINTER(ctypes.c_double),
             ctypes.POINTER(ctypes.c_double),
             ctypes.POINTER(ctypes.c_double),
+            ctypes.POINTER(ctypes.c_double),
         ]
         lib.vyvanse_batch_run_files.restype = ctypes.c_int
 
@@ -118,6 +139,7 @@ def _load_batched_lib() -> ctypes.CDLL:
             ctypes.c_int,
             ctypes.POINTER(ctypes.c_int),
             ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_double),
             ctypes.POINTER(ctypes.c_double),
             ctypes.POINTER(ctypes.c_double),
             ctypes.POINTER(ctypes.c_double),
@@ -198,24 +220,38 @@ class VYV1Header:
     at: tuple[float, ...]
     ityp: tuple[int, ...]
     nh: tuple[int, ...] = ()
+    exx_digest: str = ""
+    version: int = FORCES_VYV_VERSION
+
+    @property
+    def xc_ids(self) -> tuple[int, int, int, int]:
+        return (self.iexch, self.icorr, self.igcx, self.igcc)
 
     @property
     def is_supported(self) -> bool:
         """Whether this exported state can run in the native batched-B GPU SCF solver."""
-        if self.gamma_only != 0:
-            return False
-        # Supported XC functionals: LDA, PBE, PBEsol, HSE06 (igcx=12), PBE0 (iexch=6, igcx=8), HF (iexch=5)
-        if self.igcx not in (0, 3, 8, 10, 12) or self.igcc not in (0, 4, 8):
-            return False
-        return True
+        return not self.unsupported_reason
+
+    @property
+    def forces_unsupported_reason(self) -> str:
+        if self.okvan and (self.noncolin or self.is_hybrid):
+            return "forces are not implemented for ultrasoft noncollinear or hybrid runs"
+        if self.version < FORCES_VYV_VERSION:
+            return (
+                f"forces need a VYV{FORCES_VYV_VERSION} state file but pw.x wrote VYV{self.version}: "
+                "rebuild pw.x with scripts/build_vyvanse.sh and clear the export cache"
+            )
+        return ""
 
     @property
     def unsupported_reason(self) -> str:
         reasons: list[str] = []
         if self.gamma_only != 0:
             reasons.append("gamma_only")
-        if self.igcx not in (0, 3, 8, 10, 12) or self.igcc not in (0, 4, 8):
-            reasons.append(f"XC(igcx={self.igcx},igcc={self.igcc})")
+        if self.xc_ids not in SUPPORTED_XC:
+            reasons.append("XC(iexch={},icorr={},igcx={},igcc={})".format(*self.xc_ids))
+        if self.okvan and self.noncolin and (self.lspinorb or self.is_hybrid):
+            reasons.append("ultrasoft noncollinear with spin-orbit or a hybrid functional")
         return ", ".join(reasons)
 
     @property
@@ -228,8 +264,9 @@ class VYV1Header:
         """Compatibility key, FFT box aside, for packing distinct systems onto the same B axis.
 
         The engine pads the lattice-dependent extents (ngm, npwx, nks) to the bucket maximum and
-        keeps per-slot G tables, so strained cells share a batch. Hybrid EXX still shares its q-grid
-        tables across B and needs identical lattices. FFT boxes are matched by `make_buckets`.
+        keeps per-slot G tables, so strained cells share a batch. Hybrid EXX still shares its settings
+        (mixing fraction, screening) and q-grid tables across B, so it needs identical lattices and an
+        identical exported EXX section. FFT boxes are matched by `make_buckets`.
         """
         lattice_key = (
             self.ngm, self.nks, self.npwx, self.nsym,
@@ -241,9 +278,9 @@ class VYV1Header:
             self.nspin, self.npol, self.domag, self.noncolin, self.lspinorb, self.colin_mag,
             self.okvan, self.doublegrid, self.is_hybrid,
             self.nbnd, self.nkb, self.nhm,
-            self.iexch, self.igcx, self.igcc,
+            self.xc_ids,
             self.ityp, self.nh,
-            lattice_key,
+            lattice_key, self.exx_digest,
         )
 
     def estimate_per_slot_bytes(self, *, shared_lattice: bool = True) -> int:
@@ -287,6 +324,7 @@ def padded_header(headers: Sequence[VYV1Header]) -> VYV1Header:
         npwx=max(h.npwx for h in headers),
         nks=max(h.nks for h in headers),
         nsym=max(h.nsym for h in headers),
+        version=min(h.version for h in headers),
     )
 
 
@@ -354,37 +392,100 @@ def make_buckets(entries: Sequence[ExportedSystem], max_fft_growth: float) -> li
     return buckets
 
 
+def shard_buckets(buckets: Sequence[SystemBucket], n_gpus: int) -> list[SystemBucket]:
+    """Split buckets of at least `n_gpus` systems evenly across GPUs, largest shards first.
+
+    GPUs pull shards from this list as they become free.
+    """
+    shards = [
+        replace(b, entries=b.entries[g::n])
+        for b in buckets
+        for n in [n_gpus if len(b.entries) >= n_gpus else 1]
+        for g in range(n)
+    ]
+    return sorted(
+        shards,
+        key=lambda b: (b.header.is_hybrid, len(b.entries) * b.header.estimate_per_slot_bytes()),
+        reverse=True,
+    )
+
+
+def _read_exx_digest(f: BinaryIO, h: VYV1Header) -> str:
+    """Hash the EXX section (settings, q-grid and symmetry tables) that a hybrid batch shares across B.
+
+    Offsets follow the write order of patches/qe_batch_export.f90.
+    """
+    nhm2, spinor = h.nhm * h.nhm, h.npol * h.npwx
+    f.seek(
+        48 * 4 + 36 * 8
+        + h.nat * (4 + 4 + 24) + h.nsp * (4 + 8 + 4) + 16 * h.ngl * h.nsp
+        + h.ngm * (4 + 24 + 8 + 12) + h.nks * (4 + 4 + 24 + 8) + 4 * h.npwx * h.nks
+        + 16 * h.nnr + 16 * h.ngm + h.nspin * (8 * h.nnr + 16 * h.ngm + 8 * h.nnr_s)
+        + h.nat * nhm2 * (64 if h.noncolin else 8 * h.nspin)
+        + (16 * h.npwx * h.nhm * h.nsp * h.nks if h.nkb else 0)
+        + 16 * spinor * h.nbnd * h.nks
+        + (h.nsym * (36 + 4 + 24 + 4 + 4) if h.nsym > 1 else 0)
+    )
+    if h.okvan:
+        lmaxq, _, nlx, nqxq, nb_tri, nh_tri, mx_lpl, ap_n1 = struct.unpack("<8i", f.read(32))
+        f.seek(
+            8 + h.nsp * (4 + nhm2 * (16 + (128 if h.lspinorb else 0)) + 12 * h.nhm)
+            + nlx * nlx * (4 + 4 * mx_lpl + 8 * ap_n1)
+            + h.nsp * (8 * nqxq * nb_tri * lmaxq + 16 * h.ngm * nh_tri),
+            os.SEEK_CUR,
+        )
+    settings = f.read(8 * 4 + 8 * 8)
+    nq1, nq2, nq3, nqs, nkqs = struct.unpack("<5i", settings[:20])
+    if nqs < 1 or nqs != nq1 * nq2 * nq3:
+        raise ValueError(f"EXX section not found in {f.name}: q-grid {nq1}x{nq2}x{nq3} but nqs={nqs}")
+    tables = f.read(
+        nkqs * (24 + 4 + 4) + 4 * h.nks * nqs + 4 * h.nnr * h.nsym
+        + (64 * h.nsym if h.noncolin else 0)
+        + (h.nsym * (4 * h.nat + 8 * (9 + 25 + 49)) if h.okvan else 0)
+    )
+    return hashlib.sha256(settings + tables).hexdigest()
+
+
 def read_vyv1_header(vyv_path: str | Path) -> VYV1Header:
-    """Read metadata header from a VYV1 binary state file in < 0.1 ms."""
+    """Read metadata header (and, for hybrids, the EXX digest) from a VYV1 binary state file."""
     p = Path(vyv_path)
     with p.open("rb") as f:
         hi = struct.unpack("<48i", f.read(48 * 4))
         if hi[0] != 0x56595631:
             raise ValueError(f"Invalid VYV1 magic 0x{hi[0] & 0xffffffff:08x} in {p}")
-        if hi[1] not in (1, 2, 3):
-            raise ValueError(f"Unsupported VYV1/VYV2/VYV3 version {hi[1]} in {p}")
+        if hi[1] not in (1, 2, 3, 4):
+            raise ValueError(f"Unsupported VYV version {hi[1]} in {p}")
         hd = struct.unpack("<36d", f.read(36 * 8))
         nat = hi[20]
         ityp = struct.unpack(f"<{nat}i", f.read(nat * 4))
         nh = struct.unpack(f"<{hi[21]}i", f.read(hi[21] * 4))
+        header = VYV1Header(
+            nr1=hi[2], nr2=hi[3], nr3=hi[4], nnr=hi[8],
+            nr1s=hi[9], nr2s=hi[10], nr3s=hi[11], nnr_s=hi[15],
+            ngm=hi[16], ngms=hi[17], gstart=hi[18], ngl=hi[19],
+            nat=hi[20], nsp=hi[21], nspin=hi[22], npol=hi[23],
+            domag=hi[24], noncolin=hi[25], lspinorb=hi[26], okvan=hi[27],
+            gamma_only=hi[28], doublegrid=hi[29],
+            nks=hi[30], npwx=hi[31], nbnd=hi[32], nkb=hi[33], nhm=hi[34],
+            lgauss=hi[35], ngauss=hi[36], niter=hi[37], nmix=hi[38],
+            nsym=hi[39], iexch=hi[40], icorr=hi[41], igcx=hi[42], igcc=hi[43],
+            is_hybrid=hi[44], colin_mag=hi[45], lsign=hi[46],
+            alat=hd[0], omega=hd[1], nelec=hd[4], conv_thr=hd[6],
+            ecutwfc=hd[9], ecutrho=hd[10],
+            at=tuple(hd[12:21]),
+            ityp=tuple(ityp),
+            nh=nh,
+            version=hi[1],
+        )
+        return replace(header, exx_digest=_read_exx_digest(f, header)) if header.is_hybrid else header
 
-    return VYV1Header(
-        nr1=hi[2], nr2=hi[3], nr3=hi[4], nnr=hi[8],
-        nr1s=hi[9], nr2s=hi[10], nr3s=hi[11], nnr_s=hi[15],
-        ngm=hi[16], ngms=hi[17], gstart=hi[18], ngl=hi[19],
-        nat=hi[20], nsp=hi[21], nspin=hi[22], npol=hi[23],
-        domag=hi[24], noncolin=hi[25], lspinorb=hi[26], okvan=hi[27],
-        gamma_only=hi[28], doublegrid=hi[29],
-        nks=hi[30], npwx=hi[31], nbnd=hi[32], nkb=hi[33], nhm=hi[34],
-        lgauss=hi[35], ngauss=hi[36], niter=hi[37], nmix=hi[38],
-        nsym=hi[39], iexch=hi[40], icorr=hi[41], igcx=hi[42], igcc=hi[43],
-        is_hybrid=hi[44], colin_mag=hi[45], lsign=hi[46],
-        alat=hd[0], omega=hd[1], nelec=hd[4], conv_thr=hd[6],
-        ecutwfc=hd[9], ecutrho=hd[10],
-        at=tuple(hd[12:21]),
-        ityp=tuple(ityp),
-        nh=nh,
-    )
+
+def read_vyv1_tau(vyv_path: str | Path, header: VYV1Header) -> list[float]:
+    """Atomic positions [nat * 3] (cartesian, alat units) stored in a VYV1 binary state file."""
+    offset = 48 * 4 + 36 * 8 + 4 * header.nat + 4 * header.nsp + 4 * header.nat + 8 * header.nsp
+    with Path(vyv_path).open("rb") as f:
+        f.seek(offset)
+        return list(struct.unpack(f"<{3 * header.nat}d", f.read(24 * header.nat)))
 
 
 def choose_batch_width(
@@ -476,6 +577,7 @@ class QEStateExporter:
         self._proc: subprocess.Popen[str] | None = None
         self._lock = threading.Lock()
         self._header_cache: dict[str, tuple[Path, VYV1Header]] = {}
+        self._sticky_inputs: set[str] = set()  # set by decks the running pw.x has already read
 
     def _ensure_started(self) -> None:
         if self._proc is not None and self._proc.poll() is None:
@@ -504,11 +606,23 @@ class QEStateExporter:
             if "VYVANSE_READY" in line:
                 break
 
+    @staticmethod
+    def _digest(system: DFTSystem) -> str:
+        key_src = f"{system.pseudo_dir or ''}\n{system.input_text}"
+        return hashlib.sha256(key_src.encode("utf-8")).hexdigest()[:20]
+
+    def discard(self, system: DFTSystem) -> None:
+        """Drop the cached export of a system that will not be run again (e.g. one relaxation step)."""
+        digest = self._digest(system)
+        with self._lock:
+            self._header_cache.pop(digest, None)
+            (self.cache_dir / f"{digest}.vyv1").unlink(missing_ok=True)
+            shutil.rmtree(self.cache_dir / f"job_{digest}", ignore_errors=True)
+
     def export_system(self, system: DFTSystem) -> tuple[Path, VYV1Header]:
         """Export one DFTSystem via `pw.x` `init_run()` -> VYV1 binary file (cached)."""
         pseudo_dir = system.pseudo_dir
-        key_src = f"{pseudo_dir or ''}\n{system.input_text}"
-        digest = hashlib.sha256(key_src.encode("utf-8")).hexdigest()[:20]
+        digest = self._digest(system)
 
         with self._lock:
             if digest in self._header_cache:
@@ -533,7 +647,11 @@ class QEStateExporter:
             )
             inp_path.write_text(rewritten)
 
+            sticky = {name.lower() for name in _STICKY_INPUTS.findall(re.sub(r"!.*", "", system.input_text))}
+            if not self._sticky_inputs <= sticky:
+                self._stop()
             self._ensure_started()
+            self._sticky_inputs |= sticky
             assert self._proc is not None and self._proc.stdin is not None and self._proc.stdout is not None
             self._proc.stdin.write(f"EXPORT\n{inp_path}\n{vyv_path}\n")
             self._proc.stdin.flush()
@@ -556,20 +674,24 @@ class QEStateExporter:
             self._header_cache[digest] = (vyv_path, hdr)
             return vyv_path, hdr
 
+    def _stop(self) -> None:
+        if self._proc is not None:
+            try:
+                if self._proc.poll() is None and self._proc.stdin is not None:
+                    self._proc.stdin.write("QUIT\n")
+                    self._proc.stdin.flush()
+                    self._proc.wait(timeout=5.0)
+            except Exception:
+                try:
+                    self._proc.kill()
+                except Exception:
+                    pass
+            self._proc = None
+        self._sticky_inputs.clear()
+
     def close(self) -> None:
         with self._lock:
-            if self._proc is not None:
-                try:
-                    if self._proc.poll() is None and self._proc.stdin is not None:
-                        self._proc.stdin.write("QUIT\n")
-                        self._proc.stdin.flush()
-                        self._proc.wait(timeout=5.0)
-                except Exception:
-                    try:
-                        self._proc.kill()
-                    except Exception:
-                        pass
-                self._proc = None
+            self._stop()
             if self._owns_cache and self.cache_dir.exists():
                 shutil.rmtree(self.cache_dir, ignore_errors=True)
 
@@ -578,6 +700,12 @@ class QEStateExporter:
 
     def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
         self.close()
+
+
+def _forces_buffer(header: VYV1Header, n: int) -> ctypes.Array[ctypes.c_double]:
+    if header.forces_unsupported_reason:
+        raise ValueError(header.forces_unsupported_reason)
+    return (ctypes.c_double * (3 * header.nat * n))()
 
 
 def _make_dft_results(
@@ -593,6 +721,8 @@ def _make_dft_results(
     ef: Sequence[float],
     mag: Sequence[float],
     wall: Sequence[float],
+    nat: int,
+    forces: Sequence[float] | None,
 ) -> list[DFTResult]:
     results: list[DFTResult] = []
     for i, name in enumerate(names):
@@ -627,6 +757,9 @@ def _make_dft_results(
                 np_ranks=1,
                 nk_pools=1,
                 multi_slots=batch_width,
+                forces_ry_bohr=None if forces is None else [
+                    list(forces[3 * (i * nat + na) : 3 * (i * nat + na) + 3]) for na in range(nat)
+                ],
             )
         )
     return results
@@ -696,8 +829,10 @@ class TensorBatchedDFT:
         batch_width: int | None = None,
         max_scf_iter: int = 100,
         shared_template_mode: bool = False,
+        forces: bool = False,
     ) -> tuple[list[DFTResult], int]:
         n = len(vyv_paths)
+        frc = _forces_buffer(header, n) if forces else None
         b_width = batch_width or choose_batch_width(
             header, n, gpu_total_vram_mb=self._total_vram_mb, max_vram_fraction=self.max_vram_fraction,
             shared_lattice=shared_template_mode,
@@ -731,6 +866,7 @@ class TensorBatchedDFT:
                 dr2,
                 mag,
                 wall,
+                frc,
             )
         if rc != 0:
             raise RuntimeError(f"vyvanse_batch_run_files failed with rc={rc} on GPU {self.gpu_id}")
@@ -747,6 +883,8 @@ class TensorBatchedDFT:
             ef=ef,
             mag=mag,
             wall=wall,
+            nat=header.nat,
+            forces=frc,
         )
         return results, b_width
 
@@ -762,7 +900,9 @@ class TensorBatchedDFT:
         batch_width: int | None = None,
         max_scf_iter: int = 100,
         disable_sym_on_disp: bool = True,
+        forces: bool = False,
     ) -> tuple[list[DFTResult], int, float]:
+        frc = _forces_buffer(header, n_total) if forces else None
         b_width = batch_width or choose_batch_width(
             header, n_total, gpu_total_vram_mb=self._total_vram_mb, max_vram_fraction=self.max_vram_fraction
         )
@@ -823,6 +963,7 @@ class TensorBatchedDFT:
                 mag,
                 wall,
                 ctypes.byref(setup_s),
+                frc,
             )
         if rc != 0:
             raise RuntimeError(f"vyvanse_batch_run_perturbed failed with rc={rc} on GPU {self.gpu_id}")
@@ -839,6 +980,8 @@ class TensorBatchedDFT:
             ef=ef,
             mag=mag,
             wall=wall,
+            nat=header.nat,
+            forces=frc,
         )
         return results, b_width, float(setup_s.value)
 
@@ -852,6 +995,9 @@ class TensorBatchedDFT:
         *,
         tr2_ph: float = 1.0e-14,
     ) -> list[DFTResult]:
+        if header.is_hybrid or not header.is_supported:
+            reason = header.unsupported_reason or "hybrid functional (no EXX response)"
+            raise ValueError(f"Phonon DFPT is unsupported for {vyv_path.stem}: {reason}")
         n_q = len(q_points)
         nmodes = 3 * header.nat
         flat_q: list[float] = []
@@ -973,6 +1119,7 @@ class TensorBatchedDFT:
         max_scf_iter: int = 100,
         disable_sym_on_disp: bool = True,
         names: Sequence[str] | None = None,
+        forces: bool = False,
     ) -> BatchSummary:
         """Solve N displaced structures and/or spin-angle rotations from ONE template on 1 GPU.
 
@@ -1021,6 +1168,7 @@ class TensorBatchedDFT:
                 batch_width=batch_width,
                 max_scf_iter=max_scf_iter,
                 disable_sym_on_disp=disable_sym_on_disp,
+                forces=forces,
             )
             run_wall_s = time.perf_counter() - t_run0
         finally:
@@ -1053,6 +1201,7 @@ class TensorBatchedDFT:
         max_scf_iter: int = 100,
         shared_template_mode: bool = False,
         max_fft_growth: float = MAX_FFT_GROWTH,
+        forces: bool = False,
     ) -> BatchSummary:
         """Run arbitrary DFTSystem list on 1 GPU via shape-bucketed `[B, ...]` tensor batching.
 
@@ -1104,6 +1253,7 @@ class TensorBatchedDFT:
                     batch_width=batch_width,
                     max_scf_iter=max_scf_iter,
                     shared_template_mode=shared_template_mode,
+                    forces=forces,
                 )
                 max_b_used = max(max_b_used, b_used)
                 for e, res in zip(bucket.entries, res_list):
@@ -1310,6 +1460,7 @@ class MultiGPUTensorPool:
         max_scf_iter: int = 100,
         disable_sym_on_disp: bool = True,
         names: Sequence[str] | None = None,
+        forces: bool = False,
     ) -> BatchSummary:
         """Shard N perturbations across all GPUs in the pool, running true `[B, ...]` batches in parallel."""
         t_exp0 = time.perf_counter()
@@ -1395,6 +1546,7 @@ class MultiGPUTensorPool:
                 batch_width=batch_width_per_gpu,
                 max_scf_iter=max_scf_iter,
                 disable_sym_on_disp=disable_sym_on_disp,
+                forces=forces,
             )
             return lo, hi, res_sub, b_used, setup_s
 
@@ -1437,6 +1589,7 @@ class MultiGPUTensorPool:
         max_scf_iter: int = 100,
         shared_template_mode: bool = False,
         max_fft_growth: float = MAX_FFT_GROWTH,
+        forces: bool = False,
     ) -> BatchSummary:
         """Run arbitrary DFTSystem list (SCF, USPP, SOC, Hybrid EXX, Phonon DFPT) across all GPUs."""
         n_total = len(systems)
@@ -1492,26 +1645,14 @@ class MultiGPUTensorPool:
         try:
             t_solve0 = time.perf_counter()
             n_gpus = len(self.engines)
-            gpu_queues: list[list[SystemBucket]] = [[] for _ in range(n_gpus)]
-            rr_gpu = 0
-            for bucket in make_buckets(exported, max_fft_growth):
-                if len(bucket.entries) >= n_gpus:
-                    base_sz, rem = divmod(len(bucket.entries), n_gpus)
-                    pos = 0
-                    for g in range(n_gpus):
-                        sz = base_sz + (1 if g < rem else 0)
-                        if sz > 0:
-                            gpu_queues[g].append(replace(bucket, entries=bucket.entries[pos : pos + sz]))
-                        pos += sz
-                else:
-                    gpu_queues[rr_gpu % n_gpus].append(bucket)
-                    rr_gpu += 1
+            shards = shard_buckets(make_buckets(exported, max_fft_growth), n_gpus)
+            pending = iter(shards)  # shared by all GPU threads: each shard goes to the next free GPU
 
             def _run_gpu_queue(g_idx: int) -> tuple[list[tuple[int, DFTResult]], int]:
                 eng = self.engines[g_idx]
                 local_out: list[tuple[int, DFTResult]] = []
                 max_b_local = 0
-                for b_slice in gpu_queues[g_idx]:
+                for b_slice in pending:
                     res_list, b_used = eng._run_vyv_files_raw(
                         [e.vyv_path for e in b_slice.entries],
                         b_slice.header,
@@ -1519,16 +1660,17 @@ class MultiGPUTensorPool:
                         batch_width=batch_width_per_gpu,
                         max_scf_iter=max_scf_iter,
                         shared_template_mode=shared_template_mode,
+                        forces=forces,
                     )
                     max_b_local = max(max_b_local, b_used)
                     for e, res in zip(b_slice.entries, res_list):
                         local_out.append((e.index, res))
                 return local_out, max_b_local
 
-            active_gpus = [g for g in range(n_gpus) if gpu_queues[g]]
-            if active_gpus:
-                with concurrent.futures.ThreadPoolExecutor(max_workers=len(active_gpus)) as ex:
-                    futs = [ex.submit(_run_gpu_queue, g) for g in active_gpus]
+            if shards:
+                n_workers = min(n_gpus, len(shards))
+                with concurrent.futures.ThreadPoolExecutor(max_workers=n_workers) as ex:
+                    futs = [ex.submit(_run_gpu_queue, g) for g in range(n_workers)]
                     for f in futs:
                         local_out, b_loc = f.result()
                         total_b_active += b_loc

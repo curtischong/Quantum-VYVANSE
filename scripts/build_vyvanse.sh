@@ -98,12 +98,21 @@ else
 fi
 
 echo "=== [3/5] Applying Quantum-VYVANSE patch ==="
-if [[ ! -f "$PREFIX/UtilXlib/qe_gpu_accel.cu" ]]; then
+if ! grep -q "qe_gpu_accel_mod.o" "$PREFIX/UtilXlib/Makefile"; then
   git apply --check "$PATCH_FILE"
   git apply "$PATCH_FILE"
   echo "  Applied $(basename "$PATCH_FILE") cleanly."
 else
   echo "  Patch already present in $PREFIX — skipping git apply."
+fi
+if [[ "$MODE" == "unified" ]]; then
+  # The unified patch only carries diffs of tracked files; the new sources live beside it.
+  cp "$REPO_ROOT"/patches/{qe_gpu_accel.cu,qe_mc_pbe.cu,qe_gpu_accel_mod.f90} "$PREFIX/UtilXlib/"
+  cp "$REPO_ROOT"/patches/{qe_gpu_wrappers.f90,qe_batch_export.f90,qe_k1_dfpt.f90,qe_opencore_4f.f90} "$PREFIX/PW/src/"
+  # dm_qe's interp_beta takes the cell volume (QE 7.6's does not)
+  sed -i -e 's/CALL interp_beta( nt, npw_, qg, vq )/CALL interp_beta( nt, npw_, qg, omega, vq )/' \
+         -e 's/^\(\s*\)USE beta_mod,   ONLY : interp_beta$/&\n\1USE cell_base,  ONLY : omega/' \
+         "$PREFIX/PW/src/qe_gpu_wrappers.f90"
 fi
 
 # Adjust CUDA compute capability in UtilXlib/Makefile if requested != sm_90

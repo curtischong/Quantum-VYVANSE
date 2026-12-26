@@ -5,6 +5,7 @@ from vyvanse_sim.gpu import (
     discover_gpus,
 )
 from vyvanse_sim.qe_env import build_qe_env, discover_nvhpc_env, rewrite_qe_paths
+from vyvanse_sim.relax import run_relax_batch
 from vyvanse_sim.runners import (
     run_perturbed_batch,
     run_phonon_batch,
@@ -48,6 +49,7 @@ __all__ = [
     "rewrite_qe_paths",
     "run_perturbed_batch",
     "run_phonon_batch",
+    "run_relax_batch",
     "run_tensor_batch",
     "summary_to_dict",
 ]

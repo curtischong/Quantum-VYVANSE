@@ -47,6 +47,7 @@ CONTAINS
     USE qmmm,                 ONLY : qmmm_initialization, qmmm_update_positions
     USE symm_base,            ONLY : nsym, s, sr, invs, ft, t_rev, sname, irt, d1, d2, d3
     USE rhoc_mod,             ONLY : init_tab_rhc, interp_rhc
+    USE rhoat_mod,            ONLY : init_tab_rhoat, interp_rhoat
     USE mp_bands,             ONLY : intra_bgrp_comm
     USE xc_lib,               ONLY : xclib_get_ID, xclib_dft_is, xclib_get_exx_fraction, &
                                      get_screening_parameter, get_gau_parameter
@@ -78,7 +79,7 @@ CONTAINS
     INTEGER(C_INT32_T), ALLOCATABLE :: s32(:,:,:), invs32(:), trev32(:), isinv32(:)
     INTEGER(C_INT32_T), ALLOCATABLE :: tvanp32(:), indv32(:,:), nhtol32(:,:), nhtolm32(:,:), lpx32(:,:), lpl32(:,:,:)
     INTEGER(C_INT32_T), ALLOCATABLE :: ixkq32(:,:), ixk32(:), isym32(:), rir32(:,:), irt32(:,:)
-    REAL(C_DOUBLE), ALLOCATABLE :: rhocg_at(:,:), rhocg_1(:), qmod(:), ylmk0(:,:)
+    REAL(C_DOUBLE), ALLOCATABLE :: rhocg_at(:,:), rhocg_1(:), rhoat_at(:,:), qmod(:), ylmk0(:,:)
     REAL(C_DOUBLE), ALLOCATABLE :: qgrid_dfpt(:), q2grid_dfpt(:), tab_beta_exp(:,:,:)
     REAL(C_DOUBLE), ALLOCATABLE :: tab_vloc_exp(:,:), vloc_tmp(:), tab_rhc_exp(:,:), aux_r(:), dpqq_exp(:,:,:,:)
     COMPLEX(C_DOUBLE_COMPLEX), ALLOCATABLE :: vkb_sp_tmp(:,:,:), evc_h(:,:), qgm0(:,:,:)
@@ -103,7 +104,7 @@ CONTAINS
 
     hdr_i = 0
     hdr_i(1)  = INT(Z'56595631', C_INT32_T)  ! 'VYV1' magic
-    hdr_i(2)  = 3                            ! format version 3 (USPP + EXX + DFPT radial tables)
+    hdr_i(2)  = 4                            ! format version 4 (USPP + EXX + DFPT radial tables + atomic charge)
     hdr_i(3)  = dfftp%nr1
     hdr_i(4)  = dfftp%nr2
     hdr_i(5)  = dfftp%nr3
@@ -182,6 +183,14 @@ CONTAINS
           CALL interp_rhc( nt, ngl, gl, tpiba2, omega, rhocg_1 )
           rhocg_at(1:ngl, nt) = rhocg_1(1:ngl)
        END IF
+    END DO
+
+    ! Atomic charge per G-shell: the SCF correction to the forces (force_corr)
+    ALLOCATE( rhoat_at(ngl, nsp) )
+    CALL init_tab_rhoat( tpiba * SQRT(MAXVAL(gl)), intra_bgrp_comm, ierr_tab )
+    DO nt = 1, nsp
+       CALL interp_rhoat( nt, ngl, gl, tpiba2, omega, rhocg_1 )
+       rhoat_at(1:ngl, nt) = rhocg_1(1:ngl)
     END DO
 
     ALLOCATE( igtongl32(ngm), mill32(3, ngm), ngk32(nks), isk32(nks), igk32(npwx, nks) )
@@ -553,8 +562,10 @@ CONTAINS
           WRITE(u) dpqq_exp(1:nhm, 1:nhm, 1:3, 1:nsp)
        END IF
 
+       WRITE(u) rhoat_at(1:ngl, 1:nsp)
+
        ! End sentinel
-       i32_tmp = INT(Z'454E4433', C_INT32_T)  ! 'END3'
+       i32_tmp = INT(Z'454E4434', C_INT32_T)  ! 'END4'
        WRITE(u) i32_tmp
        FLUSH(u)
        CLOSE(u)
@@ -563,7 +574,7 @@ CONTAINS
     DEALLOCATE( tab_beta_exp, tab_vloc_exp )
     IF ( ALLOCATED(tab_rhc_exp) ) DEALLOCATE( tab_rhc_exp )
     IF ( ALLOCATED(dpqq_exp) )    DEALLOCATE( dpqq_exp )
-    DEALLOCATE( ityp32, nh32, ofs32, nlcc32, rhocg_at, rhocg_1 )
+    DEALLOCATE( ityp32, nh32, ofs32, nlcc32, rhocg_at, rhocg_1, rhoat_at )
     DEALLOCATE( igtongl32, mill32, ngk32, isk32, igk32 )
 
   END SUBROUTINE run_pwscf_export

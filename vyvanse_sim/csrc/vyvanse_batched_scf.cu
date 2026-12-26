@@ -128,6 +128,7 @@ struct HostSystemState {
     std::vector<int32_t> nlcc_flag; // [nsp]
     std::vector<double> vloc_at;    // [nsp * ngl] (Fortran (ngl, nsp))
     std::vector<double> rhocg_at;   // [nsp * ngl] (Fortran (ngl, nsp))
+    std::vector<double> rhoat_at;   // [nsp * ngl] atomic charge / omega (VYV4, for forces)
     std::vector<int32_t> igtongl;   // [ngm] 0-based
     std::vector<double> g;          // [ngm * 3]
     std::vector<double> gg;         // [ngm]
@@ -286,7 +287,7 @@ static bool load_vyv1_file(const char* path, HostSystemState& st) {
     double hd[36];
     if (!rd(hi, sizeof(hi)) || !rd(hd, sizeof(hd))) return false;
     int fmt_ver = hi[1];
-    if (hi[0] != 0x56595631 || (fmt_ver != 1 && fmt_ver != 2 && fmt_ver != 3)) return false;
+    if (hi[0] != 0x56595631 || fmt_ver < 1 || fmt_ver > 4) return false;
 
     st.nr1 = hi[2];  st.nr2 = hi[3];  st.nr3 = hi[4];
     st.nr1x = hi[5]; st.nr2x = hi[6]; st.nr3x = hi[7]; st.nnr = hi[8];
@@ -494,8 +495,13 @@ static bool load_vyv1_file(const char* path, HostSystemState& st) {
         }
     }
 
+    if (fmt_ver >= 4) {
+        st.rhoat_at.resize((size_t)st.ngl * st.nsp);
+        if (!rd(st.rhoat_at.data(), st.rhoat_at.size() * sizeof(double))) return false;
+    }
+
     int32_t end_magic = 0;
-    int32_t expect_end = (fmt_ver == 1) ? 0x454E4431 : ((fmt_ver == 2) ? 0x454E4432 : 0x454E4433);
+    int32_t expect_end = 0x454E4430 + fmt_ver;  // 'END1' .. 'END4'
     if (!rd(&end_magic, sizeof(end_magic)) || end_magic != expect_end) return false;
 
     build_grid_maps(st);
@@ -1598,6 +1604,37 @@ __global__ void k_batched_newd_us(
     }
 }
 
+// Noncollinear newd (QE newd_nc): deeq_nc[b, 4, na, ih, jh] from the four spin components of deeq.
+// deeq holds dvan + integral for every component (k_batched_newd_us); only the charge part keeps dvan.
+__global__ void k_batched_newd_nc(
+    int B, int nat, int nhm, int domag,
+    const int* __restrict__ active_b,
+    const int* __restrict__ ityp_all,       // [nat]
+    const double* __restrict__ dvan,        // [nsp * nhm * nhm]
+    const double* __restrict__ deeq_all,    // [B * 4 * nat * nhm * nhm]
+    double2* __restrict__ deeq_nc_all       // [B * 4 * nat * nhm * nhm]
+) {
+    long long nh2 = (long long)nhm * nhm;
+    long long tid = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    if (tid >= (long long)B * nat * nh2) return;
+    long long e = tid % nh2;
+    int na = (int)((tid / nh2) % nat);
+    int b = (int)(tid / (nh2 * nat));
+    if (!active_b[b]) return;
+    double d0 = dvan[(long long)ityp_all[na] * nh2 + e];
+    const double* dq = deeq_all + (long long)b * 4 * nat * nh2 + (long long)na * nh2 + e;
+    double2* dn = deeq_nc_all + (long long)b * 4 * nat * nh2 + (long long)na * nh2 + e;
+    long long sp = (long long)nat * nh2;
+    double v = dq[0];
+    double bx = domag ? dq[1 * sp] - d0 : 0.0;
+    double by = domag ? dq[2 * sp] - d0 : 0.0;
+    double bz = domag ? dq[3 * sp] - d0 : 0.0;
+    dn[0 * sp] = make_double2(v + bz, 0.0);
+    dn[1 * sp] = make_double2(bx, -by);
+    dn[2 * sp] = make_double2(bx, by);
+    dn[3 * sp] = make_double2(v - bz, 0.0);
+}
+
 // Extract smooth rhog[B*nspin, ngms] -> dense rhog[B*nspin, ngm] (zero-padded for ig >= ngms)
 __global__ void k_batched_extract_rhogs_to_dense(
     int B_s, int ngms, int ngm, int nnr_s, double inv_Ns,
@@ -2378,8 +2415,9 @@ namespace vyv_batch {
 
 // Batched LDA XC + prepare rhoaux(r) for GGA across [B, nnr]
 // Supports exact hybrid LDA scaling (PBE0 iexch==6 -> (1-alpha)*slater; HF iexch==5 -> 0; HSE iexch==1 -> 1.0)
+// icorr==0 (HF) has no correlation; every other supported functional uses PW92
 __global__ void k_batched_lda_xc(
-    int B, int nnr, int nspin, int domag, int iexch, double exx_fraction,
+    int B, int nnr, int nspin, int domag, int iexch, int icorr, double exx_fraction,
     const int* __restrict__ active_b,
     const int* __restrict__ exx_started_b, // [B] or nullptr
     const int* __restrict__ lsign_b,       // [B]
@@ -2405,6 +2443,7 @@ __global__ void k_batched_lda_xc(
         if (iexch == 4 || iexch == 5) x_fac = 0.0;
         else if (iexch == 6) x_fac = 1.0 - exx_fraction;
     }
+    const double c_fac = icorr == 0 ? 0.0 : 1.0;
 
     constexpr double pi34 = 0.6203504908994;
     constexpr double vanishing_charge = 1.0e-10;
@@ -2424,6 +2463,7 @@ __global__ void k_batched_lda_xc(
             dev_slater(rs, ex, vx);
             dev_pw(rs, ec, vc);
             ex *= x_fac; vx *= x_fac;
+            ec *= c_fac; vc *= c_fac;
         }
         vb[ir] = E2 * (vx + vc);
         if (nspin == 4) {
@@ -2442,6 +2482,7 @@ __global__ void k_batched_lda_xc(
             dev_slater_spin(arho, zeta, ex, vx_u, vx_d);
             dev_pw_spin(rs, zeta, ec, vc_u, vc_d);
             ex *= x_fac; vx_u *= x_fac; vx_d *= x_fac;
+            ec *= c_fac; vc_u *= c_fac; vc_d *= c_fac;
         }
         vb[0 * nnr + ir] = E2 * (vx_u + vc_u);
         vb[1 * nnr + ir] = E2 * (vx_d + vc_d);
@@ -2468,6 +2509,7 @@ __global__ void k_batched_lda_xc(
             dev_slater_spin(arho, zeta, ex, vx_u, vx_d);
             dev_pw_spin(rs, zeta, ec, vc_u, vc_d);
             ex *= x_fac; vx_u *= x_fac; vx_d *= x_fac;
+            ec *= c_fac; vc_u *= c_fac; vc_d *= c_fac;
             double v0 = E2 * 0.5 * (vx_u + vc_u + vx_d + vc_d);
             double vs = 0.5 * (vx_u + vc_u - vx_d - vc_d);
             vb[0 * nnr + ir] = v0;
@@ -3391,6 +3433,12 @@ static void solve_small_broyden(int nh, int ld, const double* B_sym, const doubl
     }
 }
 
+}  // namespace vyv_batch
+
+#include "vyvanse_batched_forces.cuh"
+
+namespace vyv_batch {
+
 // ============================================================================
 // 4. Persistent Single-GPU Batched Engine Context (ONE CUDA Context!)
 // ============================================================================
@@ -3406,6 +3454,7 @@ struct ResultRecord {
     double mag_z = 0.0;
     double abs_mag = 0.0;
     double wall_s = 0.0;
+    std::vector<double> force;  // [nat * 3] Ry/bohr, when forces were requested
 };
 
 struct GpuBuf {
@@ -3810,7 +3859,8 @@ struct BatchedGPUEngine {
         const double* veff_dense_d,
         double* vrs_smooth_d,
         double* deeq_d,
-        int gst = 0, int gst_s = 0, long long qst = 0  // per-slot strides of the G tables (0: shared)
+        int gst = 0, int gst_s = 0, long long qst = 0,  // per-slot strides of the G tables (0: shared)
+        double2* deeq_nc_d = nullptr, int domag = 0     // noncollinear: rebuild deeq_nc from deeq
     ) {
         if (!doublegrid && !okvan) return;
         int B_s = B * nspin;
@@ -3841,6 +3891,10 @@ struct BatchedGPUEngine {
             k_batched_newd_us<<<nblk, 256>>>(
                 B, ngm, nspin, nat, nhm, nh_tri, active_d, omega_d, g_d, tau_d,
                 ityp_d, tvanp_d, nh_d, dvan_d, qgm0_d, veff_g_d, deeq_d, gst, qst);
+            if (deeq_nc_d != nullptr) {
+                k_batched_newd_nc<<<(int)(((long long)B * nat * nhm * nhm + 255) / 256), 256>>>(
+                    B, nat, nhm, domag, active_d, ityp_d, dvan_d, deeq_d, deeq_nc_d);
+            }
         }
     }
 
@@ -3854,7 +3908,7 @@ struct BatchedGPUEngine {
         const double* rho_core_d, const double2* rhog_core_d,
         const double* rho_r_d, const double2* rho_g_d,
         double* vhxc_out_d, double* ehart_d, double* etxc_d,
-        int iexch = 1, int igcx = 3, double exx_fraction = 0.0, double erfc_scrlen = 0.0,
+        int iexch = 1, int icorr = 4, int igcx = 3, double exx_fraction = 0.0, double erfc_scrlen = 0.0,
         const int* exx_started_d = nullptr,
         int gst = 0  // per-slot stride of g/gg/g_idx3d (0: one lattice shared by all b)
     ) {
@@ -3881,7 +3935,7 @@ struct BatchedGPUEngine {
         {
             long long tot = (long long)B * nnr;
             k_batched_lda_xc<<<(int)((tot + 255) / 256), 256>>>(
-                B, nnr, nspin, domag, iexch, exx_fraction, active_d, exx_started_d,
+                B, nnr, nspin, domag, iexch, icorr, exx_fraction, active_d, exx_started_d,
                 lsign_d, ux_d, omega_d, rho_r_d, rho_core_d, vhxc_out_d, rhoaux_d, etxc_d);
         }
 
@@ -4364,11 +4418,31 @@ struct BatchedGPUEngine {
         std::vector<HostSystemState>& systems,
         bool shared_template_mode,
         std::vector<ResultRecord>& results,
-        const HostSystemState* tmpl_evc_ref = nullptr
+        const HostSystemState* tmpl_evc_ref = nullptr,
+        bool want_forces = false
     ) {
         if (N_total <= 0) return 0;
         CUDA_CHECK(cudaSetDevice(gpu_id));
         results.assign(N_total, ResultRecord{});
+
+        // Perturbed systems leave their per-shell tables and symmetry operations on the template
+        auto tables_of = [&](const HostSystemState& s) { return s.igtongl.empty() ? tmpl_evc_ref : &s; };
+        if (systems[0].okvan && systems[0].noncolin && (systems[0].lspinorb || systems[0].is_hybrid)) {
+            fprintf(stderr, "[vyv_batch] Ultrasoft noncollinear runs with spin-orbit or a hybrid functional are not implemented\n");
+            return -4;
+        }
+        if (want_forces) {
+            if (systems[0].okvan && (systems[0].noncolin || systems[0].is_hybrid)) {
+                fprintf(stderr, "[vyv_batch] Forces are not implemented for ultrasoft noncollinear or hybrid runs\n");
+                return -4;
+            }
+            for (const auto& s : systems) {
+                if (tables_of(s)->rhoat_at.empty()) {
+                    fprintf(stderr, "[vyv_batch] Forces need a VYV4 state file (re-export with the current pw.x)\n");
+                    return -5;
+                }
+            }
+        }
 
         // Systems may differ in lattice, G-sphere and k-count: pad them to common tensor strides
         const PadDims pad = pad_dims(systems);
@@ -4562,7 +4636,7 @@ struct BatchedGPUEngine {
         double* vrs_in_d = doublegrid ? (double*)d_vrs_in.ensure((size_t)B * nspin * nnr_s * sizeof(double)) : veff_in_d;
         double* tau_d = (double*)d_tau.ensure((size_t)B * nat * 3 * sizeof(double));
         double2* deeq_nc_d = noncolin ? (double2*)d_deeq_nc.ensure((size_t)B * 4 * nat * nhm * nhm * sizeof(double2)) : nullptr;
-        double* deeq_d = (!noncolin) ? (double*)d_deeq.ensure((size_t)B * nspin * nat * nhm * nhm * sizeof(double)) : nullptr;
+        double* deeq_d = (!noncolin || okvan) ? (double*)d_deeq.ensure((size_t)B * nspin * nat * nhm * nhm * sizeof(double)) : nullptr;
 
         int* ngk_d = (int*)d_ngk.ensure((size_t)B * nks * sizeof(int));
         int* isk_d = (int*)d_isk.ensure((size_t)B * nks * sizeof(int));
@@ -4758,14 +4832,15 @@ struct BatchedGPUEngine {
             B, nr1, nr2, nr3, nnr, ngm, gstart, nspin, domag, has_gga, is_pbesol,
             active_d, lsign_d, ux_d, omega_d, tpiba_d, tpiba2_d, g_d, gg_d, g_idx3d_d,
             rho_core_d, rhog_core_d, rho_in_r_d, rho_in_g_d, vhxc_in_d, ehart_d, etxc_d,
-            ref.iexch, ref.igcx, ref.exx_fraction, ref.erfc_scrlen, exx_started_d, gst);
+            ref.iexch, ref.icorr, ref.igcx, ref.exx_fraction, ref.erfc_scrlen, exx_started_d, gst);
         k_batched_set_veff<<<(int)(((long long)B * nnr + 255) / 256), 256>>>(
             B, nnr, nspin, active_d, vltot_d, vhxc_in_d, veff_in_d);
         batched_update_vrs_and_deeq(
             B, nr1, nr2, nr3, nnr, nr1s, nr2s, nr3s, nnr_s, ngm, ngms,
             nspin, nat, nhm, nh_tri, doublegrid, okvan,
             active_d, omega_d, g_d, g_idx3d_d, g_idx3d_s_d, tau_d,
-            ityp_d, tvanp_d, nh_d, dvan_d, qgm0_d, veff_in_d, vrs_in_d, deeq_d, gst, gst_s, qst);
+            ityp_d, tvanp_d, nh_d, dvan_d, qgm0_d, veff_in_d, vrs_in_d, deeq_d, gst, gst_s, qst,
+            noncolin ? deeq_nc_d : nullptr, domag);
 
         if (getenv("VYV_DEBUG") && !ref.vrs.empty()) {
             std::vector<double> veff_chk((size_t)nspin * nnr);
@@ -4791,6 +4866,21 @@ struct BatchedGPUEngine {
         int C_max = std::max(1, (int)((8ULL * 1024ULL * 1024ULL * 1024ULL) / std::max(per_c_bytes, (size_t)1)));
         C_max = std::min(C_max, B * nks);
         C_max = std::min(C_max, 2048);
+
+        ForceView fview;
+        fview.nr1 = nr1; fview.nr2 = nr2; fview.nr3 = nr3; fview.nnr = nnr; fview.ngm = ngm; fview.gstart = gstart;
+        fview.nat = nat; fview.nsp = nsp; fview.nspin = nspin; fview.npol = npol; fview.noncolin = noncolin;
+        fview.lspinorb = lspinorb; fview.okvan = okvan; fview.nks = nks; fview.npwx = npwx; fview.nbnd = nbnd;
+        fview.nkb = nkb; fview.nhm = nhm; fview.nh_tri = nh_tri; fview.shared_k = shared_k; fview.hetero = hetero;
+        fview.gst = gst; fview.qst = qst;
+        fview.g = g_d; fview.gg = gg_d; fview.tau = tau_d; fview.omega = omega_d; fview.tpiba = tpiba_d;
+        fview.tpiba2 = tpiba2_d; fview.xk = xk_d; fview.wg = wg_d;
+        fview.g_idx3d = g_idx3d_d; fview.ityp = ityp_d; fview.nh = nh_d; fview.ofs = ofs_d; fview.tvanp = tvanp_d;
+        fview.ngk = ngk_d; fview.isk = isk_d; fview.igk = igk_d;
+        fview.vhxc_out = vhxc_out_d; fview.vhxc_in = vhxc_in_d; fview.vltot = vltot_d; fview.deeq = deeq_d;
+        fview.dvan = dvan_d; fview.qq_nt = qq_nt_d; fview.becsum = becsum_d;
+        fview.rho_out_g = rho_out_g_d; fview.vkb_sp = vkb_sp_d; fview.deeq_nc = deeq_nc_d; fview.qq_so = qq_so_d;
+        fview.qgm0 = qgm0_d; fview.evc = evc_d;
 
         int n_finished = 0;
         const cuDoubleComplex one = make_cuDoubleComplex(1.0, 0.0);
@@ -5310,7 +5400,7 @@ struct BatchedGPUEngine {
                 B, nr1, nr2, nr3, nnr, ngm, gstart, nspin, domag, has_gga, is_pbesol,
                 active_d, lsign_d, ux_d, omega_d, tpiba_d, tpiba2_d, g_d, gg_d, g_idx3d_d,
                 rho_core_d, rhog_core_d, rho_out_r_d, rho_out_g_d, vhxc_out_d, ehart_d, etxc_d,
-                ref.iexch, ref.igcx, ref.exx_fraction, ref.erfc_scrlen, exx_started_d, gst);
+                ref.iexch, ref.icorr, ref.igcx, ref.exx_fraction, ref.erfc_scrlen, exx_started_d, gst);
 
             CUDA_CHECK(cudaMemset(deband_d, 0, (size_t)B * sizeof(double)));
             CUDA_CHECK(cudaMemset(descf_d, 0, (size_t)B * sizeof(double)));
@@ -5346,6 +5436,7 @@ struct BatchedGPUEngine {
             std::vector<int> need_exx_step(B, 0);
             std::vector<int> push_slot(B, -1);
             std::vector<int> newly_swapped;
+            std::vector<int> finished;
 
             for (int b = 0; b < B; ++b) {
                 if (!slot_active[b]) continue;
@@ -5401,15 +5492,7 @@ struct BatchedGPUEngine {
                         rec.wall_s = dt;
                         results[sidx] = rec;
                         n_finished++;
-
-                        // TorchSim-style InFlight Hot-Swap right on the B batch dimension!
-                        if (next_sys < N_total) {
-                            load_slot(b, next_sys++);
-                            newly_swapped.push_back(b);
-                        } else {
-                            slot_active[b] = 0;
-                            slot_sys[b] = -1;
-                        }
+                        finished.push_back(b);
                     }
                 } else {
                     need_mix[b] = 1;
@@ -5498,13 +5581,7 @@ struct BatchedGPUEngine {
                             rec.wall_s = dt;
                             results[sidx] = rec;
                             n_finished++;
-                            if (next_sys < N_total) {
-                                load_slot(b, next_sys++);
-                                newly_swapped.push_back(b);
-                            } else {
-                                slot_active[b] = 0;
-                                slot_sys[b] = -1;
-                            }
+                            finished.push_back(b);
                         } else {
                             slot_fock0[b] = fock2_new[b];
                             slot_fock2[b] = fock2_new[b];
@@ -5521,6 +5598,29 @@ struct BatchedGPUEngine {
                                                   (size_t)nspin * ngm * sizeof(double2), cudaMemcpyDeviceToDevice));
                         }
                     }
+                }
+            }
+
+            // Forces read the converged state of a slot, so they come before its hot-swap
+            if (want_forces && !finished.empty()) {
+                std::vector<const HostSystemState*> fin_sys, fin_tbl;
+                for (int b : finished) {
+                    fin_sys.push_back(&systems[slot_sys[b]]);
+                    fin_tbl.push_back(tables_of(systems[slot_sys[b]]));
+                }
+                std::vector<std::vector<double>> forces;
+                int rc = batched_forces(fview, finished, fin_sys, fin_tbl, et_all_h, forces);
+                if (rc != 0) return rc;
+                for (size_t f = 0; f < finished.size(); ++f) results[slot_sys[finished[f]]].force = std::move(forces[f]);
+            }
+            // TorchSim-style InFlight Hot-Swap right on the B batch dimension!
+            for (int b : finished) {
+                if (next_sys < N_total) {
+                    load_slot(b, next_sys++);
+                    newly_swapped.push_back(b);
+                } else {
+                    slot_active[b] = 0;
+                    slot_sys[b] = -1;
                 }
             }
 
@@ -5593,14 +5693,15 @@ struct BatchedGPUEngine {
                     B, nr1, nr2, nr3, nnr, ngm, gstart, nspin, domag, has_gga, is_pbesol,
                     active_d, lsign_d, ux_d, omega_d, tpiba_d, tpiba2_d, g_d, gg_d, g_idx3d_d,
                     rho_core_d, rhog_core_d, rho_in_r_d, rho_in_g_d, vhxc_in_d, ehart_d, etxc_d,
-                    ref.iexch, ref.igcx, ref.exx_fraction, ref.erfc_scrlen, exx_started_d, gst);
+                    ref.iexch, ref.icorr, ref.igcx, ref.exx_fraction, ref.erfc_scrlen, exx_started_d, gst);
                 k_batched_set_veff<<<(int)(((long long)B * nnr + 255) / 256), 256>>>(
                     B, nnr, nspin, active_d, vltot_d, vhxc_in_d, veff_in_d);
                 batched_update_vrs_and_deeq(
                     B, nr1, nr2, nr3, nnr, nr1s, nr2s, nr3s, nnr_s, ngm, ngms,
                     nspin, nat, nhm, nh_tri, doublegrid, okvan,
                     active_d, omega_d, g_d, g_idx3d_d, g_idx3d_s_d, tau_d,
-                    ityp_d, tvanp_d, nh_d, dvan_d, qgm0_d, veff_in_d, vrs_in_d, deeq_d, gst, gst_s, qst);
+                    ityp_d, tvanp_d, nh_d, dvan_d, qgm0_d, veff_in_d, vrs_in_d, deeq_d, gst, gst_s, qst,
+            noncolin ? deeq_nc_d : nullptr, domag);
             }
         }
 
@@ -5799,6 +5900,7 @@ struct BatchedGPUEngine {
         return 0;
     }
 #include "vyvanse_batched_dfpt_driver.cuh"
+#include "vyvanse_batched_forces_driver.cuh"
 };
 
 }  // namespace vyv_batch
@@ -5831,7 +5933,8 @@ int vyvanse_batch_run_files(
     double* out_ef_ev,
     double* out_dr2,
     double* out_mag_xyz_abs, // [N_total * 4]
-    double* out_wall_s
+    double* out_wall_s,
+    double* out_forces       // [N_total * nat * 3] Ry/bohr, or nullptr to skip forces
 ) {
     auto* eng = static_cast<vyv_batch::BatchedGPUEngine*>(handle);
     if (!eng || N_total <= 0) return -1;
@@ -5853,7 +5956,7 @@ int vyvanse_batch_run_files(
 
     std::vector<vyv_batch::ResultRecord> recs;
     rc = eng->run_inflight_batch(N_total, batch_width_B, max_scf_iter, systems,
-                                     shared_template_mode != 0, recs);
+                                     shared_template_mode != 0, recs, nullptr, out_forces != nullptr);
     if (rc != 0) return rc;
 
     for (int i = 0; i < N_total; ++i) {
@@ -5867,6 +5970,7 @@ int vyvanse_batch_run_files(
         out_mag_xyz_abs[4 * i + 2] = recs[i].mag_z;
         out_mag_xyz_abs[4 * i + 3] = recs[i].abs_mag;
         out_wall_s[i] = recs[i].wall_s;
+        if (out_forces) std::copy(recs[i].force.begin(), recs[i].force.end(), out_forces + (size_t)i * recs[i].force.size());
     }
     return 0;
 }
@@ -5890,7 +5994,8 @@ int vyvanse_batch_run_perturbed(
     double* out_dr2,
     double* out_mag_xyz_abs,
     double* out_wall_s,
-    double* out_setup_s
+    double* out_setup_s,
+    double* out_forces              // [N_total * nat * 3] Ry/bohr, or nullptr to skip forces
 ) {
     auto* eng = static_cast<vyv_batch::BatchedGPUEngine*>(handle);
     if (!eng || N_total <= 0) return -1;
@@ -5910,7 +6015,7 @@ int vyvanse_batch_run_perturbed(
     }
 
     std::vector<vyv_batch::ResultRecord> recs;
-    rc = eng->run_inflight_batch(N_total, batch_width_B, max_scf_iter, systems, true, recs, &tmpl);
+    rc = eng->run_inflight_batch(N_total, batch_width_B, max_scf_iter, systems, true, recs, &tmpl, out_forces != nullptr);
     if (rc != 0) return rc;
 
     for (int i = 0; i < N_total; ++i) {
@@ -5924,6 +6029,7 @@ int vyvanse_batch_run_perturbed(
         out_mag_xyz_abs[4 * i + 2] = recs[i].mag_z;
         out_mag_xyz_abs[4 * i + 3] = recs[i].abs_mag;
         out_wall_s[i] = recs[i].wall_s;
+        if (out_forces) std::copy(recs[i].force.begin(), recs[i].force.end(), out_forces + (size_t)i * recs[i].force.size());
     }
     return 0;
 }
